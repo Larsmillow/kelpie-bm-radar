@@ -1214,7 +1214,15 @@ textarea {
    ========================================================= */
 @media (max-width: 1099px) {
   .app-header-inner {
-    padding: 0 16px;
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .brand-pill {
+    display: none;
+  }
+  .nav-pill {
+    padding: 0 8px;
+    font-size: 12.5px;
   }
   .app-shell {
     padding: 16px 16px 56px;
@@ -1421,10 +1429,9 @@ textarea {
     right: 0;
     bottom: 0;
     z-index: 65;
-    background: var(--header-bg);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: var(--surface);
     border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.06);
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   }
 
