@@ -1,11 +1,11 @@
 :root {
-  --bg: #dfe6f0;
+  --bg: #cbd3de;
   --surface: #ffffff;
   --surface-alt: #f3f6fa;
   --surface-hover: #f5f8fc;
-  --header-bg: rgba(255, 255, 255, 0.84);
-  --border: rgba(15, 23, 42, 0.10);
-  --border-strong: rgba(15, 23, 42, 0.20);
+  --header-bg: rgba(255, 255, 255, 0.88);
+  --border: rgba(15, 23, 42, 0.11);
+  --border-strong: rgba(15, 23, 42, 0.22);
   --ink: #0f172a;
   --ink-secondary: #334155;
   --ink-muted: #64748b;
@@ -69,63 +69,101 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: var(--bg);
+  background: linear-gradient(180deg, #cfd6e0 0%, #c4cdd9 52%, #bcc6d4 100%);
+}
+[data-theme="dark"] .ambient-canvas {
+  background: linear-gradient(180deg, #06080d 0%, #090d16 55%, #05070c 100%);
 }
 
 .ambient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(88px);
+  filter: blur(96px);
   will-change: transform;
 }
 
 .ambient-orb.orb-1 {
-  width: 560px;
-  height: 560px;
-  top: -160px;
-  left: -120px;
-  background: radial-gradient(circle, rgba(147, 197, 253, 0.55) 0%, rgba(147, 197, 253, 0) 70%);
-  animation: driftA 22s ease-in-out infinite alternate;
+  width: 600px;
+  height: 600px;
+  top: -180px;
+  left: -140px;
+  background: radial-gradient(circle, rgba(100, 116, 139, 0.24) 0%, rgba(100, 116, 139, 0) 70%);
+  animation: driftA 24s ease-in-out infinite alternate;
 }
 
 .ambient-orb.orb-2 {
-  width: 520px;
-  height: 520px;
-  top: 12%;
-  right: -140px;
-  background: radial-gradient(circle, rgba(110, 231, 183, 0.42) 0%, rgba(110, 231, 183, 0) 70%);
-  animation: driftB 26s ease-in-out infinite alternate;
-}
-
-.ambient-orb.orb-3 {
-  width: 640px;
-  height: 460px;
-  bottom: -180px;
-  left: 28%;
-  background: radial-gradient(circle, rgba(186, 204, 232, 0.65) 0%, rgba(186, 204, 232, 0) 72%);
-  animation: driftC 29s ease-in-out infinite alternate;
+  width: 560px;
+  height: 560px;
+  bottom: -160px;
+  right: -120px;
+  background: radial-gradient(circle, rgba(15, 118, 110, 0.14) 0%, rgba(15, 118, 110, 0) 70%);
+  animation: driftB 28s ease-in-out infinite alternate;
 }
 
 [data-theme="dark"] .ambient-orb.orb-1 {
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.24) 0%, rgba(37, 99, 235, 0) 70%);
+  background: radial-gradient(circle, rgba(51, 65, 85, 0.34) 0%, rgba(51, 65, 85, 0) 70%);
 }
 [data-theme="dark"] .ambient-orb.orb-2 {
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.19) 0%, rgba(16, 185, 129, 0) 70%);
-}
-[data-theme="dark"] .ambient-orb.orb-3 {
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 72%);
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0) 70%);
 }
 
 .ambient-grid {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(rgba(15, 23, 42, 0.11) 1px, transparent 1px);
-  background-size: 22px 22px;
-  opacity: 0.72;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.13) 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: 0.55;
 }
 [data-theme="dark"] .ambient-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px);
-  opacity: 0.6;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  opacity: 0.5;
+}
+
+/* Subtle Falling Currency Symbols & FX Pairs */
+.currency-rain {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.currency-drop {
+  position: absolute;
+  top: -48px;
+  font-family: var(--mono);
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: 0.02em;
+  user-select: none;
+  will-change: transform;
+  animation-name: currencyFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.currency-drop.pair {
+  font-weight: 600;
+  letter-spacing: 0.07em;
+}
+
+[data-theme="dark"] .currency-drop {
+  color: #94a3b8;
+}
+
+@keyframes currencyFall {
+  0% {
+    transform: translate3d(0, -50px, 0);
+  }
+  100% {
+    transform: translate3d(0, calc(100vh + 90px), 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .currency-drop,
+  .ambient-orb {
+    animation: none !important;
+  }
 }
 
 @keyframes driftA {
@@ -335,16 +373,20 @@ textarea {
   }
 }
 
-.brand-pill {
+.brand-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.brand-region {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--pass);
-  background: var(--pass-soft);
-  border: 1px solid var(--pass-border);
-  padding: 2px 7px;
-  border-radius: 99px;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.07em;
+  color: var(--ink-muted);
+  white-space: nowrap;
 }
 
 .header-nav {
@@ -1462,7 +1504,8 @@ textarea {
     padding: 0 14px;
     gap: 10px;
   }
-  .brand-pill {
+  .brand-divider,
+  .brand-region {
     display: none;
   }
   .nav-pill {

@@ -41,6 +41,35 @@ const STORAGE_SHORTLIST = "kelpie_radar_shortlist_v1";
 const STORAGE_NOTES = "kelpie_radar_notes_v1";
 const STORAGE_REJECTIONS = "kelpie_radar_owner_rejections_v2";
 
+const CURRENCY_DROPS: Array<{
+  label: string;
+  left: string;
+  size: number;
+  duration: number;
+  delay: number;
+  opacity: number;
+  isPair?: boolean;
+}> = [
+  { label: "$", left: "3%", size: 22, duration: 24, delay: -4, opacity: 0.14 },
+  { label: "EUR/USD", left: "7%", size: 11, duration: 31, delay: -14, opacity: 0.13, isPair: true },
+  { label: "€", left: "13%", size: 20, duration: 27, delay: -9, opacity: 0.13 },
+  { label: "USD/RUB", left: "19%", size: 11, duration: 34, delay: -22, opacity: 0.12, isPair: true },
+  { label: "₽", left: "26%", size: 19, duration: 25, delay: -6, opacity: 0.12 },
+  { label: "EUR/RUB", left: "33%", size: 11, duration: 32, delay: -18, opacity: 0.11, isPair: true },
+  { label: "$", left: "41%", size: 24, duration: 28, delay: -12, opacity: 0.11 },
+  { label: "€", left: "49%", size: 18, duration: 23, delay: -3, opacity: 0.12 },
+  { label: "EUR/USD", left: "56%", size: 11, duration: 35, delay: -26, opacity: 0.12, isPair: true },
+  { label: "₽", left: "63%", size: 21, duration: 26, delay: -15, opacity: 0.12 },
+  { label: "USD/RUB", left: "70%", size: 11, duration: 30, delay: -7, opacity: 0.12, isPair: true },
+  { label: "$", left: "77%", size: 20, duration: 24, delay: -19, opacity: 0.13 },
+  { label: "EUR/RUB", left: "83%", size: 11, duration: 33, delay: -11, opacity: 0.13, isPair: true },
+  { label: "€", left: "89%", size: 23, duration: 25, delay: -2, opacity: 0.14 },
+  { label: "₽", left: "94%", size: 20, duration: 29, delay: -16, opacity: 0.14 },
+  { label: "EUR/USD", left: "91%", size: 10.5, duration: 36, delay: -28, opacity: 0.12, isPair: true },
+  { label: "$", left: "10%", size: 16, duration: 22, delay: -17, opacity: 0.12 },
+  { label: "₽", left: "86%", size: 16, duration: 26, delay: -21, opacity: 0.13 },
+];
+
 export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [customModels, setCustomModels] = useState<BusinessModelCard[]>([]);
   const [strategy, setStrategy] = useState<StrategyConfig>({
@@ -324,12 +353,28 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
   return (
     <>
-      {/* SUBTLE ANIMATED ARCHITECTURAL CANVAS */}
+      {/* SUBTLE ANIMATED ARCHITECTURAL CANVAS WITH FALLING CURRENCIES */}
       <div className="ambient-canvas no-print" aria-hidden="true">
         <div className="ambient-orb orb-1" />
         <div className="ambient-orb orb-2" />
-        <div className="ambient-orb orb-3" />
         <div className="ambient-grid" />
+        <div className="currency-rain">
+          {CURRENCY_DROPS.map((d, idx) => (
+            <span
+              key={idx}
+              className={`currency-drop ${d.isPair ? "pair" : ""}`}
+              style={{
+                left: d.left,
+                fontSize: d.size,
+                animationDuration: `${d.duration}s`,
+                animationDelay: `${d.delay}s`,
+                opacity: d.opacity,
+              }}
+            >
+              {d.label}
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* STICKY FROSTED APP HEADER */}
@@ -340,7 +385,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
               <VentureRadarLogo size={32} />
             </div>
             <span className="brand-name">Venture Radar</span>
-            <span className="brand-pill">Global · без СНГ</span>
+            <span className="brand-divider" aria-hidden="true" />
+            <span className="brand-region">GLOBAL · КРОМЕ СНГ</span>
           </div>
 
           <nav className="header-nav" aria-label="Разделы">
