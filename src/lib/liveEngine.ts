@@ -605,13 +605,13 @@ export async function scanSingleQuery(
       verifiedSourceUrl,
       verifiedSourceTitle,
       verifiedSourceDate,
-      matchedYc ? "Live Scan: YC Registry + Web Telemetry" : "Live Scan: Open Web + Press Index"
+      matchedYc ? "Реестр YC + телеметрия сайта" : "Открытые источники + пресс-индекс"
     );
     return { card, telemetryLog };
   }
 
   // 5. Deterministic fallback if external LLM is unreachable
-  telemetryLog.push("Использован детерминированный движок правил (резервный контур)");
+  telemetryLog.push("Анализ выполнен по базовой матрице правил (резервный контур)");
   const combinedLow = `${qClean} ${matchedYc?.long_description || ""} ${matchedYc?.industries?.join(" ") || ""} ${siteInfo?.title || ""} ${siteInfo?.description || ""}`.toLowerCase();
   const isCis = CIS_KEYWORDS.some((k) => combinedLow.includes(k));
   const isTradingGov = /trading|forex|crypto exchange|brokerage|govtech|municipality|трейдинг|форекс|госзакуп|госсервис/i.test(combinedLow);
@@ -693,7 +693,7 @@ export async function scanSingleQuery(
     verifiedSourceUrl,
     verifiedSourceTitle,
     verifiedSourceDate,
-    "Live Scan: Deterministic Rule Engine"
+    "Открытые источники (базовая матрица правил)"
   );
   return { card, telemetryLog };
 }

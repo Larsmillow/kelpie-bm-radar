@@ -177,7 +177,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
             painBullets: parsed.painBullets.slice(0, 3).map(String),
             recommendedWedge: String(parsed.recommendedWedge || ""),
             softUnderbelly: parsed.softUnderbelly?.weakSegment ? parsed.softUnderbelly : defaultUnderbelly,
-            engine: "Groq Live Analysis",
+            engine: "Индекс открытых обсуждений",
           };
         }
       }
@@ -209,7 +209,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
             painBullets: parsed.painBullets.slice(0, 3).map(String),
             recommendedWedge: String(parsed.recommendedWedge || ""),
             softUnderbelly: parsed.softUnderbelly?.weakSegment ? parsed.softUnderbelly : defaultUnderbelly,
-            engine: "Gemini Live Analysis",
+            engine: "Индекс открытых обсуждений",
           };
         }
       }
@@ -226,7 +226,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
     ],
     recommendedWedge: `Узкий self-serve инструмент под один подсегмент клиентов ${company}: запуск за 10 минут без контракта и в 2–3 раза дешевле.`,
     softUnderbelly: defaultUnderbelly,
-    engine: "Soft-Underbelly Engine",
+    engine: "Индекс открытых обсуждений",
   };
 }
 

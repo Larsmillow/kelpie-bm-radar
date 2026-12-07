@@ -1,11 +1,11 @@
 :root {
-  --bg: #f8f9fb;
+  --bg: #dfe6f0;
   --surface: #ffffff;
-  --surface-alt: #f3f5f8;
-  --surface-hover: #f1f4f9;
-  --header-bg: rgba(255, 255, 255, 0.86);
-  --border: #e6e9ef;
-  --border-strong: #cfd6e1;
+  --surface-alt: #f3f6fa;
+  --surface-hover: #f5f8fc;
+  --header-bg: rgba(255, 255, 255, 0.84);
+  --border: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.20);
   --ink: #0f172a;
   --ink-secondary: #334155;
   --ink-muted: #64748b;
@@ -23,41 +23,127 @@
   --warn: #d97706;
   --warn-soft: #fffbeb;
   --warn-border: #fde68a;
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-sm: 0 4px 16px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 20px 60px rgba(15, 23, 42, 0.16);
+  --shadow-xs: 0 2px 10px rgba(15, 23, 42, 0.055), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 8px 26px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.18);
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
 }
 
 [data-theme="dark"] {
-  --bg: #090b10;
-  --surface: #11141c;
-  --surface-alt: #161a24;
-  --surface-hover: #1b202d;
-  --header-bg: rgba(17, 20, 28, 0.86);
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --bg: #05070c;
+  --surface: #121622;
+  --surface-alt: #181e2e;
+  --surface-hover: #1d2438;
+  --header-bg: rgba(18, 22, 34, 0.84);
+  --border: rgba(255, 255, 255, 0.095);
+  --border-strong: rgba(255, 255, 255, 0.19);
   --ink: #f8fafc;
   --ink-secondary: #cbd5e1;
   --ink-muted: #8b95a7;
   --primary: #f8fafc;
   --primary-fg: #090b10;
   --accent: #60a5fa;
-  --accent-soft: rgba(59, 130, 246, 0.15);
-  --accent-border: rgba(96, 165, 250, 0.32);
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(96, 165, 250, 0.34);
   --pass: #34d399;
-  --pass-soft: rgba(16, 185, 129, 0.14);
-  --pass-border: rgba(52, 211, 153, 0.28);
+  --pass-soft: rgba(16, 185, 129, 0.15);
+  --pass-border: rgba(52, 211, 153, 0.30);
   --fail: #f87171;
-  --fail-soft: rgba(239, 68, 68, 0.15);
-  --fail-border: rgba(248, 113, 113, 0.32);
+  --fail-soft: rgba(239, 68, 68, 0.16);
+  --fail-border: rgba(248, 113, 113, 0.34);
   --warn: #fbbf24;
-  --warn-soft: rgba(245, 158, 11, 0.14);
-  --warn-border: rgba(251, 191, 36, 0.32);
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-sm: 0 6px 24px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --warn-soft: rgba(245, 158, 11, 0.15);
+  --warn-border: rgba(251, 191, 36, 0.34);
+  --shadow-xs: 0 4px 16px rgba(0, 0, 0, 0.36);
+  --shadow-sm: 0 10px 30px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.62);
+}
+
+/* =========================================================
+   ANIMATED ARCHITECTURAL BACKGROUND CANVAS
+   ========================================================= */
+.ambient-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(88px);
+  will-change: transform;
+}
+
+.ambient-orb.orb-1 {
+  width: 560px;
+  height: 560px;
+  top: -160px;
+  left: -120px;
+  background: radial-gradient(circle, rgba(147, 197, 253, 0.55) 0%, rgba(147, 197, 253, 0) 70%);
+  animation: driftA 22s ease-in-out infinite alternate;
+}
+
+.ambient-orb.orb-2 {
+  width: 520px;
+  height: 520px;
+  top: 12%;
+  right: -140px;
+  background: radial-gradient(circle, rgba(110, 231, 183, 0.42) 0%, rgba(110, 231, 183, 0) 70%);
+  animation: driftB 26s ease-in-out infinite alternate;
+}
+
+.ambient-orb.orb-3 {
+  width: 640px;
+  height: 460px;
+  bottom: -180px;
+  left: 28%;
+  background: radial-gradient(circle, rgba(186, 204, 232, 0.65) 0%, rgba(186, 204, 232, 0) 72%);
+  animation: driftC 29s ease-in-out infinite alternate;
+}
+
+[data-theme="dark"] .ambient-orb.orb-1 {
+  background: radial-gradient(circle, rgba(37, 99, 235, 0.24) 0%, rgba(37, 99, 235, 0) 70%);
+}
+[data-theme="dark"] .ambient-orb.orb-2 {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.19) 0%, rgba(16, 185, 129, 0) 70%);
+}
+[data-theme="dark"] .ambient-orb.orb-3 {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 72%);
+}
+
+.ambient-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.11) 1px, transparent 1px);
+  background-size: 22px 22px;
+  opacity: 0.72;
+}
+[data-theme="dark"] .ambient-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px);
+  opacity: 0.6;
+}
+
+@keyframes driftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(90px, 65px, 0) scale(1.12); }
+}
+@keyframes driftB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-85px, 90px, 0) scale(1.08); }
+}
+@keyframes driftC {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(70px, -75px, 0) scale(1.1); }
+}
+
+.app-shell {
+  position: relative;
+  z-index: 1;
 }
 
 * {
@@ -479,8 +565,8 @@ textarea {
 .deal-list-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-xs);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
@@ -511,6 +597,12 @@ textarea {
 }
 .deal-row:last-child {
   border-bottom: none;
+}
+.deal-row:nth-child(even) {
+  background: rgba(241, 245, 249, 0.48);
+}
+[data-theme="dark"] .deal-row:nth-child(even) {
+  background: rgba(255, 255, 255, 0.02);
 }
 .deal-row:hover {
   background: var(--surface-hover);
@@ -1371,21 +1463,22 @@ textarea {
     border: none;
     box-shadow: none;
     display: grid;
-    gap: 10px;
+    gap: 14px;
     overflow: visible;
   }
 
   .deal-row,
+  .deal-row:nth-child(even),
   .deal-row-rejected {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 11px;
-    padding: 15px 15px 13px;
+    padding: 15px 15px 14px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
   }
   .deal-row:last-child,
   .deal-row-rejected:last-child {

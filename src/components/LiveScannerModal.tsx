@@ -16,7 +16,7 @@ const PRESET_EXAMPLES = [
   { label: "Gusto (HR & Payroll — тест К3)", query: "Gusto" },
   { label: "Amplitude (Product Analytics SaaS)", query: "Amplitude" },
   { label: "Coinbase (Криптобиржа — тест отсева К4)", query: "Coinbase" },
-  { label: "AI-диспетчер для стоматологий США", query: "AI voice receptionist SaaS for dental clinics" },
+  { label: "Голосовой диспетчер для стоматологий США", query: "Automated voice receptionist SaaS for US dental clinics" },
 ];
 
 export default function LiveScannerModal({

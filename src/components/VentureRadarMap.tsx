@@ -113,7 +113,7 @@ export default function VentureRadarMap({ models, onSelectModel }: Props) {
         </div>
         <div className="radar-map-legend">
           <span className="legend-item">
-            <span className="legend-dot solo" /> Соло · Вайбкодер
+            <span className="legend-dot solo" /> 1 чел. (Соло)
           </span>
           <span className="legend-item">
             <span className="legend-dot sales" /> Нужен B2B-сейлз

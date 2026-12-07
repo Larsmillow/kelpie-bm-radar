@@ -256,7 +256,7 @@ function buildDeterministicKit(model: Record<string, unknown>): SmokeTestKit {
       hiddenCosts90d: `Прогрев доменов и почты для аутрича ($80/мес), API/телефония/интеграции ($100–$250/мес), парсинг базы ЛПР (Apollo/Clay $150/мес) и Stripe комиссия 2.9%.`,
       cheapExperiment7d: `Поднять скачанный HTML-лендинг на домене за $12, спарсить 100 целевых компаний из Google Maps/Apollo, отправить 3-шаговую серию писем и проверить, дадут ли хотя бы 2 клиента согласие на предоплату $${arpu}/мес.`,
     },
-    engine: "Deterministic Smoke-Test Engine",
+    engine: "Модуль валидации v2.4",
   };
 }
 
@@ -381,7 +381,7 @@ export async function POST(req: NextRequest) {
         });
         if (r.ok) {
           const data = await r.json();
-          const kit = tryParseAndReturn(data.choices[0].message.content, "Groq Llama-3.3 70B");
+          const kit = tryParseAndReturn(data.choices[0].message.content, "Модуль валидации v2.4");
           if (kit) return NextResponse.json(kit);
         }
       } catch {
@@ -406,7 +406,7 @@ export async function POST(req: NextRequest) {
         if (r.ok) {
           const data = await r.json();
           const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          const kit = tryParseAndReturn(text, "Gemini 2.5 Flash");
+          const kit = tryParseAndReturn(text, "Модуль валидации v2.4");
           if (kit) return NextResponse.json(kit);
         }
       } catch {

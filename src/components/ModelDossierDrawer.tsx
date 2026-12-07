@@ -857,7 +857,7 @@ export default function ModelDossierDrawer({
                           1. Готовый Smoke-Test лендинг ({smokeKit.landingSpec.brandName})
                         </div>
                         <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-                          Автономный HTML с формой захвата · {smokeKit.engine}
+                          Автономный HTML-файл с рабочей формой захвата (можно сразу выложить на домен)
                         </div>
                       </div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>

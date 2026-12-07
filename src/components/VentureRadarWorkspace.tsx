@@ -323,6 +323,14 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
   return (
     <>
+      {/* SUBTLE ANIMATED ARCHITECTURAL CANVAS */}
+      <div className="ambient-canvas no-print" aria-hidden="true">
+        <div className="ambient-orb orb-1" />
+        <div className="ambient-orb orb-2" />
+        <div className="ambient-orb orb-3" />
+        <div className="ambient-grid" />
+      </div>
+
       {/* STICKY FROSTED APP HEADER */}
       <header className="app-header no-print">
         <div className="app-header-inner">
@@ -553,7 +561,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                       className={`seg-btn ${strategy.teamSetup === "solo_self_serve" ? "active" : ""}`}
                       onClick={() => setStrategy((s) => ({ ...s, teamSetup: "solo_self_serve" }))}
                     >
-                      1 вайбкодер · Self-Serve
+                      1 специалист · Self-Serve
                     </button>
                     <button
                       type="button"
