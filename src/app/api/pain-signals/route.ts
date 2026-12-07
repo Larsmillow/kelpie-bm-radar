@@ -105,11 +105,22 @@ async function fetchRedditSignals(company: string): Promise<PainThread[]> {
   }
 }
 
+interface SoftUnderbelly {
+  weakSegment: string;
+  targetRole: string;
+  strikeOffer: string;
+}
+
 async function summarizePainWithLLM(
   company: string,
   modelName: string,
   threads: PainThread[]
-): Promise<{ painBullets: string[]; recommendedWedge: string; engine: string }> {
+): Promise<{
+  painBullets: string[];
+  recommendedWedge: string;
+  softUnderbelly: SoftUnderbelly;
+  engine: string;
+}> {
   const groqKey = process.env.GROQ_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
 
@@ -117,19 +128,30 @@ async function summarizePainWithLLM(
     .map((t, i) => `${i + 1}. [${t.source}, ${t.date}] ${t.title} — ${t.snippet}`)
     .join("\n");
 
-  const prompt = `Ты жёсткий продуктовый аналитик. Проанализируй уязвимости крупной компании "${company}" (ниша: "${modelName}") для выхода малого быстрого конкурента за 90 дней.
-Вот реальные найденные треды в открытом интернете (если их мало — честно опирайся на рыночную модель компании, не придумывай несуществующие факты):
+  const prompt = `Ты жёсткий B2B-стратег. Найди «мягкое брюхо» (наиболее уязвимый и недовольный сегмент) компании "${company}" (ниша: "${modelName}") для точечного удара за 90 дней.
+Вот реальные треды в открытой сети:
 ${threadContext || "Прямые треды в HN/Reddit не найдены."}
 
-Верни СТРОГО валидный JSON без markdown-обёртки:
+Верни СТРОГО валидный JSON:
 {
+  "softUnderbelly": {
+    "weakSegment": "Конкретный слабый сегмент (размер компании + подниша + почему гигант их игнорирует, 1 предложение на русском)",
+    "targetRole": "Точная должность ЛПР + размер компании, кому писать первым (1 короткая строка на русском)",
+    "strikeOffer": "Конкретный оффер в слабое место с ценой и сроком подключения (1 предложение на русском)"
+  },
   "painBullets": [
-    "Конкретная боль клиентов #1 (цены / годовой контракт / сложный интерфейс / саппорт) на русском, 1-2 предложения",
-    "Конкретная боль клиентов #2 на русском, 1-2 предложения",
-    "Конкретная боль клиентов #3 на русском, 1-2 предложения"
+    "Боль #1 (RU, 1 предложение)",
+    "Боль #2 (RU, 1 предложение)",
+    "Боль #3 (RU, 1 предложение)"
   ],
-  "recommendedWedge": "Конкретный узкий клин (1-2 предложения на русском), за счёт чего новый игрок переманивает клиентов ${company} за 90 дней."
+  "recommendedWedge": "Короткий клин входа (RU, 1 предложение)"
 }`;
+
+  const defaultUnderbelly: SoftUnderbelly = {
+    weakSegment: `Малый бизнес на 2–15 сотрудников, для которого базовый тариф ${company} стал слишком дорогим, а годовой контракт — кабальным.`,
+    targetRole: `Владелец / операционный директор (компании 3–20 чел., США / UK / Канада)`,
+    strikeOffer: `Подключение за 10 минут без годового контракта и в 2–3 раза дешевле ${company} — 7-дневный пилот с гарантией результата.`,
+  };
 
   if (groqKey) {
     try {
@@ -154,6 +176,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
           return {
             painBullets: parsed.painBullets.slice(0, 3).map(String),
             recommendedWedge: String(parsed.recommendedWedge || ""),
+            softUnderbelly: parsed.softUnderbelly?.weakSegment ? parsed.softUnderbelly : defaultUnderbelly,
             engine: "Groq Live Analysis",
           };
         }
@@ -185,6 +208,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
           return {
             painBullets: parsed.painBullets.slice(0, 3).map(String),
             recommendedWedge: String(parsed.recommendedWedge || ""),
+            softUnderbelly: parsed.softUnderbelly?.weakSegment ? parsed.softUnderbelly : defaultUnderbelly,
             engine: "Gemini Live Analysis",
           };
         }
@@ -196,12 +220,13 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
 
   return {
     painBullets: [
-      `Рост стоимости тарифов и скрытые доплаты у ${company} по мере масштабирования команды — малый бизнес ищет прозрачную фиксированную подписку без годовой привязки.`,
-      `Перегруженный enterprise-интерфейс: 80% клиентов пользуются 2–3 базовыми функциями, но платят за тяжёлый комбайн и ждут созвон с сейлзом ради подключения.`,
-      `Медленная поддержка для небольших аккаунтов (приоритет отдаётся крупным корпоративным клиентам с высоким чеком).`,
+      `Рост тарифов и доплат у ${company} при масштабировании — малые команды ищут прозрачную помесячную подписку без годовой привязки.`,
+      `Перегруженный enterprise-интерфейс: 80% клиентов пользуются 2–3 функциями, но переплачивают за комбайн.`,
+      `Медленная поддержка для небольших аккаунтов — приоритет у крупных корпоративных контрактов.`,
     ],
-    recommendedWedge: `Сделать узкий self-serve продукт под один конкретный подсегмент клиентов ${company}: подключение за 10 минут без годового контракта и в 2–3 раза ниже стартового тарифа гиганта.`,
-    engine: "Deterministic Vulnerability Engine",
+    recommendedWedge: `Узкий self-serve инструмент под один подсегмент клиентов ${company}: запуск за 10 минут без контракта и в 2–3 раза дешевле.`,
+    softUnderbelly: defaultUnderbelly,
+    engine: "Soft-Underbelly Engine",
   };
 }
 
@@ -232,6 +257,7 @@ export async function POST(req: NextRequest) {
       threads: merged,
       painBullets: summary.painBullets,
       recommendedWedge: summary.recommendedWedge,
+      softUnderbelly: summary.softUnderbelly,
       engine: summary.engine,
       scannedAt: new Date().toISOString(),
     });

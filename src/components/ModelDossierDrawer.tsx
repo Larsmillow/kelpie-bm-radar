@@ -1,7 +1,11 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { EvaluatedModel } from "@/lib/scoring";
+import {
+  EvaluatedModel,
+  REJECTION_REASON_LABELS,
+  RejectionReasonTag,
+} from "@/lib/scoring";
 import { SmokeTestKit } from "@/app/api/smoke-test/route";
 import {
   IconAlert,
@@ -20,6 +24,8 @@ interface Props {
   onToggleShortlist: (id: string) => void;
   ownerNote: string;
   onSaveNote: (id: string, note: string) => void;
+  onDismissWithReason: (model: EvaluatedModel, reason: RejectionReasonTag) => void;
+  onRestoreDismissed: (modelId: string) => void;
 }
 
 interface PainSignalsResponse {
@@ -36,8 +42,22 @@ interface PainSignalsResponse {
   }>;
   painBullets: string[];
   recommendedWedge: string;
+  softUnderbelly?: {
+    weakSegment: string;
+    targetRole: string;
+    strikeOffer: string;
+  };
   engine: string;
 }
+
+interface SprintTrackerState {
+  sent: number;
+  replies: number;
+  calls: number;
+  paid: number;
+}
+
+const TRACKER_KEY_PREFIX = "kelpie_sprint_tracker_v2_";
 
 const CRITERIA_LABELS: Array<{
   key: keyof EvaluatedModel["criteria"];
@@ -78,6 +98,8 @@ export default function ModelDossierDrawer({
   onToggleShortlist,
   ownerNote,
   onSaveNote,
+  onDismissWithReason,
+  onRestoreDismissed,
 }: Props) {
   const [subTab, setSubTab] = useState<"dossier" | "blueprint" | "smoketest">("dossier");
   const bp = model?.blueprint90d;
@@ -86,6 +108,17 @@ export default function ModelDossierDrawer({
   const [trialPct, setTrialPct] = useState<number>(bp?.defaultTrialRatePct || 12);
   const [paidPct, setPaidPct] = useState<number>(bp?.defaultPaidConvPct || 28);
   const [arpu, setArpu] = useState<number>(bp?.defaultArpuUsd || 149);
+
+  // Rejection Reason inline picker
+  const [showRejectPicker, setShowRejectPicker] = useState(false);
+
+  // 14-day Fact Tracker
+  const [tracker, setTracker] = useState<SprintTrackerState>({
+    sent: 0,
+    replies: 0,
+    calls: 0,
+    paid: 0,
+  });
 
   // Live Pain Signals state & cache
   const painCache = useRef<Record<string, PainSignalsResponse>>({});
@@ -103,6 +136,7 @@ export default function ModelDossierDrawer({
 
   React.useEffect(() => {
     setSubTab("dossier");
+    setShowRejectPicker(false);
     setPainError("");
     setKitError("");
     setCopiedIdx(null);
@@ -115,6 +149,12 @@ export default function ModelDossierDrawer({
         setPaidPct(model.blueprint90d.defaultPaidConvPct);
         setArpu(model.blueprint90d.defaultArpuUsd);
       }
+      try {
+        const saved = localStorage.getItem(TRACKER_KEY_PREFIX + model.id);
+        setTracker(saved ? JSON.parse(saved) : { sent: 0, replies: 0, calls: 0, paid: 0 });
+      } catch {
+        setTracker({ sent: 0, replies: 0, calls: 0, paid: 0 });
+      }
     }
   }, [model]);
 
@@ -123,7 +163,46 @@ export default function ModelDossierDrawer({
   const trialsPerMo = Math.max(1, Math.round((leads * trialPct) / 100));
   const newPaidPerMo = Math.max(1, Math.round((trialsPerMo * paidPct) / 100));
   const mrrMonth3 = newPaidPerMo * 2 * arpu;
-  const estDaysToFirstDollar = Math.max(18, Math.min(85, Math.round(24 + 30 / Math.max(1, newPaidPerMo))));
+  const estDaysToFirstDollar = Math.max(16, Math.min(85, Math.round(24 + 30 / Math.max(1, newPaidPerMo))));
+
+  function updateTracker(field: keyof SprintTrackerState, val: number) {
+    if (!model) return;
+    const next = { ...tracker, [field]: Math.max(0, val) };
+    setTracker(next);
+    try {
+      localStorage.setItem(TRACKER_KEY_PREFIX + model.id, JSON.stringify(next));
+    } catch {}
+  }
+
+  // Live 14-day Kill / Pivot / Scale verdict
+  const trackerVerdict = (() => {
+    if (tracker.paid >= 2) {
+      return {
+        code: "SCALE",
+        tone: "pass",
+        text: `Спрос подтверждён деньгами (${tracker.paid} оплаты). Фиксируйте гипотезу и доводите MVP до релиза.`,
+      };
+    }
+    if (tracker.sent >= 40 && tracker.replies < 3 && tracker.paid === 0) {
+      return {
+        code: "KILL",
+        tone: "fail",
+        text: `На ${tracker.sent} касаний всего ${tracker.replies} ответов и 0 оплат. Режьте гипотезу и переходите к следующей модели.`,
+      };
+    }
+    if (tracker.sent >= 20 && tracker.calls >= 3 && tracker.paid === 0) {
+      return {
+        code: "PIVOT ОФФЕРА",
+        tone: "warn",
+        text: `Интерес есть (${tracker.calls} созвонов), но нет оплат — смените цену или усильте «клин» против ${model.exampleCompany}.`,
+      };
+    }
+    return {
+      code: "В ПРОЦЕССЕ",
+      tone: "muted",
+      text: "Вносите реальные цифры вашего 14-дневного теста (цель выборки: 50+ касаний) — система автоматически выдаст вердикт Kill / Scale.",
+    };
+  })();
 
   async function fetchPainSignals() {
     if (!model) return;
@@ -133,17 +212,14 @@ export default function ModelDossierDrawer({
       const res = await fetch("/api/pain-signals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company: model.exampleCompany,
-          modelName: model.name,
-        }),
+        body: JSON.stringify({ company: model.exampleCompany, modelName: model.name }),
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
       painCache.current[model.id] = data;
       setPainData(data);
     } catch (err) {
-      setPainError(err instanceof Error ? err.message : "Ошибка загрузки жалоб конкурента");
+      setPainError(err instanceof Error ? err.message : "Ошибка загрузки сигналов конкурента");
     } finally {
       setPainLoading(false);
     }
@@ -195,9 +271,7 @@ export default function ModelDossierDrawer({
 
   function copyOutreach(idx: number, subject: string, body: string) {
     const text = subject && subject !== "DM" && subject !== "Short DM" ? `Subject: ${subject}\n\n${body}` : body;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
     setCopiedIdx(idx);
     setTimeout(() => setCopiedIdx(null), 1800);
   }
@@ -211,35 +285,25 @@ export default function ModelDossierDrawer({
               {model.effectivePassed ? (
                 <>
                   <span className="badge badge-pass">
-                    <IconCheck size={12} /> ПРОШЛА ОТБОР (5/5)
+                    <IconCheck size={11} /> 5/5 ПРОШЛА
                   </span>
-                  <span className="badge mono">
-                    Место #{model.rankFromTop} из {model.totalPassedCount}
-                  </span>
-                  <span className="badge mono">
-                    Шанс за 90 дн.: {model.adjustedProbability90d}% (~{model.estimatedDaysToFirstPay} дн.)
-                  </span>
+                  <span className="badge mono">#{model.rankFromTop} из {model.totalPassedCount}</span>
                   <span className="badge">{model.teamFitLabel}</span>
                 </>
               ) : (
-                <>
-                  <span className="badge badge-fail">
-                    <IconX size={12} /> ОТСЕЯНА: {model.dynamicRejectCodes.join(" · ")}
-                  </span>
-                  <span className="badge mono">Ср. уверенность: {model.averageConfidence}%</span>
-                </>
+                <span className="badge badge-fail">
+                  <IconX size={11} /> ОТСЕЯНА: {model.dynamicRejectCodes.join(" · ")}
+                </span>
               )}
               <span className="badge">{model.sector}</span>
             </div>
-            <h2 style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.3, letterSpacing: "-0.02em" }}>
-              {model.name}
+            <h2 style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.28, letterSpacing: "-0.025em" }}>
+              {model.exampleCompany} — {model.name}
             </h2>
-            <div style={{ marginTop: 6, fontSize: 12.5, color: "var(--ink-secondary)", display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-              <span>
-                Эталон: <strong>{model.exampleCompany}</strong> ({model.companyValuation})
-              </span>
+            <div style={{ marginTop: 5, fontSize: 12.2, color: "var(--ink-muted)", display: "flex", flexWrap: "wrap", gap: 10 }}>
+              <span>{model.companyValuation}</span>
               <a href={model.companyUrl} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
-                {model.companyDomain} <IconExternal size={12} />
+                {model.companyDomain} <IconExternal size={11} />
               </a>
             </div>
           </div>
@@ -250,14 +314,58 @@ export default function ModelDossierDrawer({
               className={`btn btn-sm ${isShortlisted ? "btn-primary" : ""}`}
               onClick={() => onToggleShortlist(model.id)}
             >
-              <IconBookmark size={13} filled={isShortlisted} />
-              <span>{isShortlisted ? "В шорт-листе" : "В шорт-лист"}</span>
+              <IconBookmark size={12} filled={isShortlisted} />
+              <span>{isShortlisted ? "В шорт-листе" : "Шорт-лист"}</span>
             </button>
-            <button type="button" className="btn btn-sm" onClick={onClose}>
-              Закрыть
+            {model.effectivePassed && (
+              model.ownerDismissed ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onRestoreDismissed(model.id)}
+                >
+                  Вернуть
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setShowRejectPicker((v) => !v)}
+                  title="Отклонить модель и сохранить причину в личную память антипаттернов"
+                >
+                  Отклонить
+                </button>
+              )
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
+              ✕
             </button>
           </div>
         </div>
+
+        {/* OWNER REJECTION REASON PICKER */}
+        {showRejectPicker && (
+          <div style={{ padding: "12px 24px", background: "var(--fail-soft)", borderBottom: "1px solid var(--fail-border)" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fail)", marginBottom: 8 }}>
+              Почему отклоняем «{model.exampleCompany}»? (Система запомнит паттерн и предупредит на похожих нишах):
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {(Object.keys(REJECTION_REASON_LABELS) as RejectionReasonTag[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    onDismissWithReason(model, key);
+                    setShowRejectPicker(false);
+                  }}
+                >
+                  {REJECTION_REASON_LABELS[key]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* DRAWER SUB-TABS */}
         <div className="drawer-tabs">
@@ -266,7 +374,7 @@ export default function ModelDossierDrawer({
             className={`tab-btn ${subTab === "dossier" ? "active" : ""}`}
             onClick={() => setSubTab("dossier")}
           >
-            Карточка и 5 критериев
+            Досье и 5 критериев
           </button>
           {model.blueprint90d && (
             <button
@@ -274,7 +382,7 @@ export default function ModelDossierDrawer({
               className={`tab-btn ${subTab === "blueprint" ? "active" : ""}`}
               onClick={() => setSubTab("blueprint")}
             >
-              План 90 дней и MRR
+              План 90 дней · Монте-Карло
             </button>
           )}
           <button
@@ -287,9 +395,49 @@ export default function ModelDossierDrawer({
         </div>
 
         <div className="drawer-body">
-          {/* SUBTAB 1: DOSSIER & 5 CRITERIA + LIVE PAIN SIGNALS */}
+          {/* ANTIPATTERN WARNING BANNER */}
+          {model.antipatternWarning && (
+            <div className="risk-panel" style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--warn)", fontSize: 12.2 }}>
+                <IconAlert size={14} /> Личная память отказов собственника
+              </div>
+              <div style={{ fontSize: 12.8, marginTop: 3 }}>{model.antipatternWarning}</div>
+            </div>
+          )}
+
+          {/* SUBTAB 1: DOSSIER & 5 CRITERIA + SOFT UNDERBELLY */}
           {subTab === "dossier" && (
             <>
+              {/* 4 CRISP SCANNABLE METRIC TILES */}
+              {model.effectivePassed && (
+                <div className="dossier-kpi-4">
+                  <div className="dossier-kpi-tile">
+                    <div className="kpi-lbl">Шанс за 90 дн.</div>
+                    <div className="mono" style={{ fontSize: 19, fontWeight: 700, color: "var(--pass)", marginTop: 2 }}>
+                      {model.adjustedProbability90d}%
+                    </div>
+                  </div>
+                  <div className="dossier-kpi-tile">
+                    <div className="kpi-lbl">1-я оплата</div>
+                    <div className="mono" style={{ fontSize: 19, fontWeight: 700, marginTop: 2 }}>
+                      ~{model.estimatedDaysToFirstPay} дн.
+                    </div>
+                  </div>
+                  <div className="dossier-kpi-tile">
+                    <div className="kpi-lbl">Мин. бюджет</div>
+                    <div className="mono" style={{ fontSize: 19, fontWeight: 700, marginTop: 2 }}>
+                      ~${model.minBudgetUsd}
+                    </div>
+                  </div>
+                  <div className="dossier-kpi-tile">
+                    <div className="kpi-lbl">Уверенность</div>
+                    <div className="mono" style={{ fontSize: 19, fontWeight: 700, marginTop: 2 }}>
+                      {model.averageConfidence}%
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {!model.effectivePassed && (
                 <div className="risk-panel" style={{ background: "var(--fail-soft)", borderColor: "var(--fail-border)" }}>
                   <div style={{ fontWeight: 700, color: "var(--fail)", fontSize: 12.5, marginBottom: 3 }}>
@@ -305,49 +453,45 @@ export default function ModelDossierDrawer({
               <div className="section-grid-2">
                 <div className="info-panel">
                   <div className="info-panel-lbl">На чём зарабатывает</div>
-                  <div>{model.howItMakesMoney}</div>
+                  <div style={{ fontSize: 13 }}>{model.howItMakesMoney}</div>
                 </div>
                 <div className="info-panel">
                   <div className="info-panel-lbl">Формат выручки и чек</div>
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>{model.revenueFormat}</div>
-                  <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                    Эталон масштаба: {model.companyValuation}
-                  </div>
+                  <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{model.revenueFormat}</div>
+                  <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>{model.companyValuation}</div>
                 </div>
                 <div className="info-panel">
                   <div className="info-panel-lbl">Кто клиент (плательщик)</div>
-                  <div>{model.targetCustomer}</div>
+                  <div style={{ fontSize: 13 }}>{model.targetCustomer}</div>
                 </div>
                 <div className="info-panel">
                   <div className="info-panel-lbl">Рынок</div>
-                  <div>{model.market}</div>
-                  <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 3 }}>
-                    Кластер: {model.regionTag}
-                  </div>
+                  <div style={{ fontSize: 13 }}>{model.market}</div>
+                  <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 3 }}>Кластер: {model.regionTag}</div>
                 </div>
               </div>
 
               <div className="risk-panel">
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--warn)", fontSize: 12.5, marginBottom: 4 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, color: "var(--warn)", fontSize: 12.2, marginBottom: 4 }}>
                   <IconAlert size={14} /> Главная точка отказа на 90-дневном тесте
                 </div>
-                <div>{model.failurePoint}</div>
+                <div style={{ fontSize: 13 }}>{model.failurePoint}</div>
                 {model.edgeCaseNote && (
                   <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--warn-border)", fontSize: 12 }}>
-                    <strong>Методологическая заметка:</strong> {model.edgeCaseNote}
+                    <strong>Заметка:</strong> {model.edgeCaseNote}
                   </div>
                 )}
               </div>
 
-              {/* LIVE PAIN SIGNALS (OPEN WEB VULNERABILITY SCANNER) */}
-              <div className="info-panel" style={{ marginBottom: 16, borderLeft: "3px solid var(--accent)" }}>
-                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: painData ? 10 : 4 }}>
+              {/* SOFT UNDERBELLY & LIVE PAIN SIGNALS */}
+              <div className="info-panel" style={{ marginBottom: 14 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: painData ? 12 : 4 }}>
                   <div>
-                    <div className="info-panel-lbl" style={{ marginBottom: 2 }}>
-                      Детектор боли конкурента · Live Pain Signals
+                    <div className="info-panel-lbl" style={{ color: "var(--accent)", marginBottom: 2 }}>
+                      Мягкое брюхо гиганта · Живой поиск жалоб
                     </div>
-                    <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-                      Живой поиск реальных жалоб и запросов альтернатив к <strong>{model.exampleCompany}</strong> (HackerNews / Reddit)
+                    <div style={{ fontSize: 12.2, color: "var(--ink-secondary)" }}>
+                      Точный слабый сегмент, роль ЛПР, ударный оффер и реальные обсуждения <strong>{model.exampleCompany}</strong> в сети
                     </div>
                   </div>
                   <button
@@ -357,106 +501,83 @@ export default function ModelDossierDrawer({
                     disabled={painLoading}
                   >
                     <IconSearch size={12} />
-                    {painLoading
-                      ? "Ищем жалобы в сети..."
-                      : painData
-                      ? "Обновить сигналы"
-                      : `Найти боли клиентов ${model.exampleCompany}`}
+                    {painLoading ? "Ищем уязвимости..." : painData ? "Обновить" : `Найти слабое место ${model.exampleCompany}`}
                   </button>
                 </div>
 
-                {painError && (
-                  <div style={{ fontSize: 12, color: "var(--fail)", marginTop: 6 }}>{painError}</div>
-                )}
+                {painError && <div style={{ fontSize: 12, color: "var(--fail)", marginTop: 6 }}>{painError}</div>}
 
                 {painData && (
-                  <div style={{ marginTop: 8, display: "grid", gap: 10 }}>
-                    <div style={{ display: "grid", gap: 6 }}>
-                      {painData.painBullets.map((b, i) => (
-                        <div key={i} style={{ fontSize: 12.5, padding: "7px 10px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 6 }}>
-                          <span className="mono" style={{ fontWeight: 700, color: "var(--warn)", marginRight: 6 }}>
-                            0{i + 1}
-                          </span>
-                          {b}
+                  <div style={{ display: "grid", gap: 10 }}>
+                    {painData.softUnderbelly && (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
+                        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px" }}>
+                          <div className="kpi-lbl" style={{ color: "var(--warn)", marginBottom: 4 }}>Слабый сегмент</div>
+                          <div style={{ fontSize: 12.3 }}>{painData.softUnderbelly.weakSegment}</div>
                         </div>
-                      ))}
-                    </div>
-
-                    {painData.recommendedWedge && (
-                      <div style={{ fontSize: 12.5, padding: "8px 10px", background: "var(--pass-soft)", border: "1px solid var(--pass-border)", borderRadius: 6, color: "var(--pass)" }}>
-                        <strong>Рекомендуемый клин входа:</strong> {painData.recommendedWedge}
+                        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px" }}>
+                          <div className="kpi-lbl" style={{ color: "var(--accent)", marginBottom: 4 }}>Кому писать (ЛПР)</div>
+                          <div style={{ fontSize: 12.3, fontWeight: 600 }}>{painData.softUnderbelly.targetRole}</div>
+                        </div>
+                        <div style={{ background: "var(--pass-soft)", border: "1px solid var(--pass-border)", borderRadius: 8, padding: "10px 12px" }}>
+                          <div className="kpi-lbl" style={{ color: "var(--pass)", marginBottom: 4 }}>Ударный оффер</div>
+                          <div style={{ fontSize: 12.3, color: "var(--pass)" }}>{painData.softUnderbelly.strikeOffer}</div>
+                        </div>
                       </div>
                     )}
 
-                    {painData.threads.length > 0 ? (
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--ink-muted)", marginBottom: 6 }}>
-                          Найденные публичные обсуждения ({painData.threads.length}) · {painData.engine}
-                        </div>
-                        <div style={{ display: "grid", gap: 6 }}>
-                          {painData.threads.slice(0, 4).map((t, idx) => (
-                            <a
-                              key={idx}
-                              href={t.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{
-                                display: "block",
-                                padding: "8px 10px",
-                                background: "var(--surface)",
-                                border: "1px solid var(--border)",
-                                borderRadius: 6,
-                                color: "var(--ink)",
-                              }}
-                            >
-                              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, fontWeight: 600 }}>
-                                <span>{t.title}</span>
-                                <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-muted)", flexShrink: 0 }}>
-                                  {t.source} · {t.date} ↗
-                                </span>
-                              </div>
-                              {t.snippet && (
-                                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 3 }}>
-                                  {t.snippet}...
-                                </div>
-                              )}
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-                        Прямых открытых жалоб в индексе HN/Reddit по запросу не найдено — выше показаны структурные уязвимости модели ({painData.engine}).
+                    {painData.threads.length > 0 && (
+                      <div style={{ display: "grid", gap: 6 }}>
+                        <div className="kpi-lbl">Живые обсуждения в сети ({painData.threads.length})</div>
+                        {painData.threads.slice(0, 3).map((t, idx) => (
+                          <a
+                            key={idx}
+                            href={t.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: 10,
+                              padding: "8px 11px",
+                              background: "var(--surface)",
+                              border: "1px solid var(--border)",
+                              borderRadius: 7,
+                              color: "var(--ink)",
+                              fontSize: 12.2,
+                            }}
+                          >
+                            <span style={{ fontWeight: 600 }}>{t.title}</span>
+                            <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-muted)", flexShrink: 0 }}>
+                              {t.source} · {t.date} ↗
+                            </span>
+                          </a>
+                        ))}
                       </div>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Source with URL & Date */}
+              {/* SOURCE */}
               <div className="info-panel" style={{ marginBottom: 16 }}>
                 <div className="info-panel-lbl">Подтверждающий источник (ссылка и дата)</div>
                 <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <div>
-                    <a
-                      href={model.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}
-                    >
+                    <a href={model.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
                       {model.sourceTitle} <IconExternal size={12} />
                     </a>
                     <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 2 }}>
-                      Канал обнаружения: {model.discoverySource} · URL проверен (HTTP 200)
+                      {model.discoverySource} · HTTP 200
                     </div>
                   </div>
-                  <span className="badge mono">Дата: {model.sourceDate}</span>
+                  <span className="badge mono">{model.sourceDate}</span>
                 </div>
               </div>
 
-              {/* 5 Criteria Check with individual Confidence */}
+              {/* 5 CRITERIA */}
               <h3 style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>
-                Проверка по 5 критериям собственника и уверенность в каждом ответе
+                Проверка 5 критериев и уверенность в каждом ответе
               </h3>
               <div style={{ marginBottom: 16 }}>
                 {CRITERIA_LABELS.map((item) => {
@@ -467,17 +588,15 @@ export default function ModelDossierDrawer({
                         {item.code}
                       </span>
                       <div>
-                        <div style={{ fontWeight: 600, fontSize: 12.5, marginBottom: 2 }}>
-                          {item.title}
-                        </div>
-                        <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>{c.note}</div>
+                        <div style={{ fontWeight: 600, fontSize: 12.5, marginBottom: 2 }}>{item.title}</div>
+                        <div style={{ fontSize: 12.3, color: "var(--ink-secondary)" }}>{c.note}</div>
                       </div>
                       <div style={{ textAlign: "right" }}>
-                        <div className="mono" style={{ fontSize: 12, fontWeight: 700, color: c.passed ? "var(--pass)" : "var(--fail)" }}>
+                        <div className="mono" style={{ fontSize: 11.5, fontWeight: 700, color: c.passed ? "var(--pass)" : "var(--fail)" }}>
                           {c.passed ? "ПРОЙДЕН" : "ОТСЕВ"}
                         </div>
                         <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 2 }}>
-                          Уверен.: {c.confidence}%
+                          {c.confidence}%
                         </div>
                       </div>
                     </div>
@@ -485,29 +604,23 @@ export default function ModelDossierDrawer({
                 })}
               </div>
 
-              {/* Ranking Position & Why */}
-              <div className="info-panel" style={{ marginBottom: 16 }}>
-                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                  <div className="info-panel-lbl" style={{ marginBottom: 0 }}>
-                    {model.effectivePassed
-                      ? `Место в рейтинге: #${model.rankFromTop} из ${model.totalPassedCount} — почему такая оценка`
-                      : "Индекс реализуемости за 90 дней (справочно для отсеянной модели)"}
-                  </div>
-                  <span className="badge mono" style={{ fontWeight: 700 }}>
-                    Итоговый шанс: {model.adjustedProbability90d}%
-                  </span>
+              {/* RANKING EXPLANATION */}
+              <div className="info-panel" style={{ marginBottom: 14 }}>
+                <div className="info-panel-lbl">
+                  {model.effectivePassed
+                    ? `Почему место #${model.rankFromTop} из ${model.totalPassedCount}`
+                    : "Справочный скоринг (для отсеянной модели)"}
                 </div>
-                <p style={{ marginBottom: 10, color: "var(--ink)" }}>{model.whyThisRank}</p>
-
+                <p style={{ marginBottom: 10, fontSize: 13 }}>{model.whyThisRank}</p>
                 <div className="score-5-grid">
                   {[
-                    ["Сборка MVP", model.scoreBreakdown.mvpSpeed, 25],
+                    ["MVP", model.scoreBreakdown.mvpSpeed, 25],
                     ["1-я оплата", model.scoreBreakdown.timeToFirstDollar, 25],
-                    ["Трафик/лиды", model.scoreBreakdown.acquisitionEase, 20],
-                    ["Без трения ИБ", model.scoreBreakdown.lowComplianceFriction, 15],
-                    ["Окно входа", model.scoreBreakdown.entryWindow, 15],
+                    ["Лиды", model.scoreBreakdown.acquisitionEase, 20],
+                    ["Без ИБ", model.scoreBreakdown.lowComplianceFriction, 15],
+                    ["Клин", model.scoreBreakdown.entryWindow, 15],
                   ].map(([lbl, val, max]) => (
-                    <div key={String(lbl)} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 5, padding: "6px 8px" }}>
+                    <div key={String(lbl)} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "7px 8px" }}>
                       <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>{lbl}</div>
                       <div className="mono" style={{ fontWeight: 700, fontSize: 12.5 }}>
                         {val}/{max}
@@ -517,19 +630,19 @@ export default function ModelDossierDrawer({
                 </div>
               </div>
 
-              {/* Owner Note */}
+              {/* OWNER NOTE */}
               <div className="info-panel">
-                <div className="info-panel-lbl">Личная заметка собственника (сохраняется в браузере)</div>
+                <div className="info-panel-lbl">Заметка собственника</div>
                 <textarea
                   rows={2}
                   value={ownerNote}
                   onChange={(e) => onSaveNote(model.id, e.target.value)}
-                  placeholder="Например: обсудить запуск теста на рынке ОАЭ / Испании, проверить стоимость лида..."
+                  placeholder="Записать гипотезу, страну теста или контакт..."
                   style={{
                     width: "100%",
                     marginTop: 4,
                     padding: "8px 10px",
-                    borderRadius: 6,
+                    borderRadius: 7,
                     border: "1px solid var(--border)",
                     background: "var(--surface)",
                     resize: "vertical",
@@ -539,29 +652,112 @@ export default function ModelDossierDrawer({
             </>
           )}
 
-          {/* SUBTAB 2: 90-DAY BLUEPRINT & MRR CALCULATOR */}
+          {/* SUBTAB 2: 90-DAY BLUEPRINT + MONTE CARLO + 14-DAY KILL/SCALE TRACKER */}
           {subTab === "blueprint" && model.blueprint90d && (
-            <>
-              <div className="info-panel" style={{ marginBottom: 14, borderLeft: "3px solid var(--ink)" }}>
-                <div className="info-panel-lbl">Клин против гиганта (за счёт чего забираем первых клиентов)</div>
-                <div style={{ fontWeight: 500 }}>{model.blueprint90d.wedgeAgainstGiant}</div>
+            <div style={{ display: "grid", gap: 14 }}>
+              {/* MONTE CARLO OUTCOME DISTRIBUTION */}
+              <div className="info-panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div className="info-panel-lbl" style={{ marginBottom: 0 }}>
+                    Симулятор «Первый доллар» · Распределение исходов (Монте-Карло)
+                  </div>
+                  <span className="badge mono">Бюджет: ~${model.minBudgetUsd} · {model.capitalLightLabel}</span>
+                </div>
+                <div className="mc-bar">
+                  <div className="mc-seg-fast" style={{ width: `${model.monteCarlo.fastPct}%` }} />
+                  <div className="mc-seg-mid" style={{ width: `${model.monteCarlo.midPct}%` }} />
+                  <div className="mc-seg-fail" style={{ width: `${model.monteCarlo.failPct}%` }} />
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, fontSize: 12 }}>
+                  <span style={{ color: "var(--pass)", fontWeight: 600 }}>
+                    ● {model.monteCarlo.fastPct}% — 1-я оплата за {model.monteCarlo.fastWindowLabel}
+                  </span>
+                  <span style={{ color: "var(--warn)", fontWeight: 600 }}>
+                    ● {model.monteCarlo.midPct}% — затянуто ({model.monteCarlo.midWindowLabel})
+                  </span>
+                  <span style={{ color: "var(--fail)", fontWeight: 600 }}>
+                    ● {model.monteCarlo.failPct}% — нет оплат (Kill)
+                  </span>
+                </div>
               </div>
 
-              <div style={{ display: "grid", gap: 10, marginBottom: 18 }}>
+              {/* 14-DAY INTERACTIVE FACT TRACKER (KILL / SCALE) */}
+              <div className="info-panel">
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                  <div className="info-panel-lbl" style={{ marginBottom: 0 }}>
+                    Трекер 14-дневного теста (факты → авто-вердикт Kill / Scale)
+                  </div>
+                  <span
+                    className={`badge ${
+                      trackerVerdict.tone === "pass"
+                        ? "badge-pass"
+                        : trackerVerdict.tone === "fail"
+                        ? "badge-fail"
+                        : trackerVerdict.tone === "warn"
+                        ? "badge-warn"
+                        : ""
+                    }`}
+                  >
+                    {trackerVerdict.code}
+                  </span>
+                </div>
+                <div className="calc-4-grid" style={{ marginTop: 0, marginBottom: 10 }}>
+                  {(
+                    [
+                      ["sent", "Отправлено писем"],
+                      ["replies", "Ответов"],
+                      ["calls", "Созвонов / Демо"],
+                      ["paid", "Оплат картой"],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <div key={field} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "8px 10px" }}>
+                      <label style={{ display: "block", fontSize: 10.5, color: "var(--ink-muted)", marginBottom: 4 }}>
+                        {label}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={tracker[field]}
+                        onChange={(e) => updateTracker(field, Number(e.target.value))}
+                        className="mono"
+                        style={{
+                          width: "100%",
+                          border: "1px solid var(--border)",
+                          borderRadius: 5,
+                          padding: "4px 6px",
+                          fontWeight: 700,
+                          fontSize: 14,
+                          background: "var(--surface-alt)",
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div style={{ fontSize: 12.2, color: "var(--ink-secondary)" }}>{trackerVerdict.text}</div>
+              </div>
+
+              {/* WEDGE & 12-WEEK PLAN */}
+              <div className="info-panel" style={{ borderLeft: "3px solid var(--ink)" }}>
+                <div className="info-panel-lbl">Клин против гиганта</div>
+                <div style={{ fontWeight: 500, fontSize: 13 }}>{model.blueprint90d.wedgeAgainstGiant}</div>
+              </div>
+
+              <div style={{ display: "grid", gap: 8 }}>
                 <div className="info-panel">
-                  <div className="info-panel-lbl">Недели 1–3 · Сборка узкого MVP без лишнего кода</div>
-                  <div>{model.blueprint90d.weeks1_3_mvp}</div>
+                  <div className="info-panel-lbl">Недели 1–3 · Сборка узкого MVP</div>
+                  <div style={{ fontSize: 13 }}>{model.blueprint90d.weeks1_3_mvp}</div>
                 </div>
                 <div className="info-panel">
-                  <div className="info-panel-lbl">Недели 4–6 · Первые 50 целевых контактов и проверка спроса</div>
-                  <div>{model.blueprint90d.weeks4_6_traction}</div>
+                  <div className="info-panel-lbl">Недели 4–6 · Первые 50 контактов и проверка спроса</div>
+                  <div style={{ fontSize: 13 }}>{model.blueprint90d.weeks4_6_traction}</div>
                 </div>
                 <div className="info-panel">
-                  <div className="info-panel-lbl">Недели 7–12 · Получение первой оплаты и удержание</div>
-                  <div>{model.blueprint90d.weeks7_12_monetization}</div>
+                  <div className="info-panel-lbl">Недели 7–12 · Первые оплаты и удержание</div>
+                  <div style={{ fontSize: 13 }}>{model.blueprint90d.weeks7_12_monetization}</div>
                 </div>
               </div>
 
+              {/* MRR CALCULATOR */}
               <div className="info-panel">
                 <div className="info-panel-lbl" style={{ marginBottom: 10 }}>
                   Калькулятор экономики 90-дневного теста
@@ -569,28 +765,28 @@ export default function ModelDossierDrawer({
                 <div className="section-grid-2">
                   <div className="slider-item">
                     <label>
-                      <span>Целевых контактов / мес</span>
+                      <span>Контактов / мес</span>
                       <span className="mono">{leads}</span>
                     </label>
                     <input type="range" min={30} max={600} step={10} value={leads} onChange={(e) => setLeads(Number(e.target.value))} />
                   </div>
                   <div className="slider-item">
                     <label>
-                      <span>Конверсия в демо / триал</span>
+                      <span>Конверсия в триал</span>
                       <span className="mono">{trialPct}%</span>
                     </label>
                     <input type="range" min={3} max={30} step={1} value={trialPct} onChange={(e) => setTrialPct(Number(e.target.value))} />
                   </div>
                   <div className="slider-item">
                     <label>
-                      <span>Конверсия из триала в оплату</span>
+                      <span>Триал → Оплата</span>
                       <span className="mono">{paidPct}%</span>
                     </label>
                     <input type="range" min={5} max={60} step={1} value={paidPct} onChange={(e) => setPaidPct(Number(e.target.value))} />
                   </div>
                   <div className="slider-item">
                     <label>
-                      <span>Средний чек подписки (ARPU)</span>
+                      <span>Средний чек (ARPU)</span>
                       <span className="mono">${arpu}/мес</span>
                     </label>
                     <input type="range" min={29} max={600} step={10} value={arpu} onChange={(e) => setArpu(Number(e.target.value))} />
@@ -598,34 +794,34 @@ export default function ModelDossierDrawer({
                 </div>
 
                 <div className="calc-4-grid">
-                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 6, padding: "9px 10px" }}>
-                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>Триалов в мес.</div>
+                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "9px 10px" }}>
+                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>Триалов / мес</div>
                     <div className="mono" style={{ fontSize: 16, fontWeight: 700 }}>{trialsPerMo}</div>
                   </div>
-                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 6, padding: "9px 10px" }}>
-                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>Платящих / мес.</div>
+                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "9px 10px" }}>
+                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>Платящих / мес</div>
                     <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--pass)" }}>{newPaidPerMo}</div>
                   </div>
-                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 6, padding: "9px 10px" }}>
-                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>Срок до 1-й оплаты</div>
+                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "9px 10px" }}>
+                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>До 1-й оплаты</div>
                     <div className="mono" style={{ fontSize: 16, fontWeight: 700 }}>~{estDaysToFirstDollar} дн.</div>
                   </div>
-                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 6, padding: "9px 10px" }}>
-                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>MRR к концу 3 мес.</div>
+                  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "9px 10px" }}>
+                    <div style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>MRR (3-й мес)</div>
                     <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: "var(--pass)" }}>
                       ${mrrMonth3.toLocaleString("en-US")}
                     </div>
                   </div>
                 </div>
               </div>
-            </>
+            </div>
           )}
 
           {/* SUBTAB 3: 48H SMOKE-TEST KIT GENERATOR + DEVIL'S ADVOCATE */}
           {subTab === "smoketest" && (
             <div style={{ display: "grid", gap: 14 }}>
               {!smokeKit ? (
-                <div className="info-panel" style={{ padding: "22px 20px", textAlign: "left" }}>
+                <div className="info-panel" style={{ padding: "22px 20px" }}>
                   <div className="info-panel-lbl" style={{ color: "var(--accent)" }}>
                     Ускоритель валидации · От идеи до теста спроса за 48 часов
                   </div>
@@ -633,25 +829,20 @@ export default function ModelDossierDrawer({
                     Собрать боевой комплект проверки спроса для «{model.exampleCompany}»
                   </h3>
                   <p style={{ fontSize: 13, color: "var(--ink-secondary)", marginBottom: 14 }}>
-                    За 5–8 секунд система соберёт под эту нишу готовый Smoke-Test HTML-лендинг (можно скачать и выложить на домен за 5 минут), 3 холодных письма ЛПР, скрипт 10-минутного созвона на предоплату, правило Kill/Scale и жёсткий разбор «Адвокат дьявола».
+                    Соберёт автономный HTML-лендинг (можно скачать и выложить на домен за 5 минут), 3 холодных письма ЛПР, скрипт 10-минутного созвона на предоплату, правило Kill/Scale и жёсткий Pre-Mortem «Адвокат дьявола» с тестом за 7 дней и $200.
                   </p>
-                  {kitError && (
-                    <div style={{ color: "var(--fail)", fontSize: 12.5, marginBottom: 10 }}>{kitError}</div>
-                  )}
+                  {kitError && <div style={{ color: "var(--fail)", fontSize: 12.5, marginBottom: 10 }}>{kitError}</div>}
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => generateSmokeTestKit(false)}
                     disabled={kitLoading}
                   >
-                    {kitLoading
-                      ? "Генерируем лендинг, письма и стресс-тест..."
-                      : "Сгенерировать комплект проверки спроса (48 часов)"}
+                    {kitLoading ? "Генерируем лендинг, письма и стресс-тест..." : "Сгенерировать комплект проверки спроса (48 часов)"}
                   </button>
                 </div>
               ) : (
                 <>
-                  {/* 1. LIVE SMOKE-TEST LANDING PREVIEW */}
                   <div className="info-panel" style={{ padding: 0, overflow: "hidden" }}>
                     <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, background: "var(--surface)" }}>
                       <div>
@@ -659,23 +850,15 @@ export default function ModelDossierDrawer({
                           1. Готовый Smoke-Test лендинг ({smokeKit.landingSpec.brandName})
                         </div>
                         <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-                          Автономный HTML-файл с рабочей формой захвата · {smokeKit.engine}
+                          Автономный HTML с формой захвата · {smokeKit.engine}
                         </div>
                       </div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                         <div className="seg-group">
-                          <button
-                            type="button"
-                            className={`seg-btn ${previewViewport === "desktop" ? "active" : ""}`}
-                            onClick={() => setPreviewViewport("desktop")}
-                          >
+                          <button type="button" className={`seg-btn ${previewViewport === "desktop" ? "active" : ""}`} onClick={() => setPreviewViewport("desktop")}>
                             Desktop
                           </button>
-                          <button
-                            type="button"
-                            className={`seg-btn ${previewViewport === "mobile" ? "active" : ""}`}
-                            onClick={() => setPreviewViewport("mobile")}
-                          >
+                          <button type="button" className={`seg-btn ${previewViewport === "mobile" ? "active" : ""}`} onClick={() => setPreviewViewport("mobile")}>
                             iPhone
                           </button>
                         </div>
@@ -683,7 +866,7 @@ export default function ModelDossierDrawer({
                           <IconDownload size={12} /> Скачать HTML
                         </button>
                         <button type="button" className="btn btn-sm" onClick={openLandingNewTab}>
-                          <IconExternal size={12} /> Новая вкладка
+                          <IconExternal size={12} /> Вкладка
                         </button>
                       </div>
                     </div>
@@ -698,24 +881,19 @@ export default function ModelDossierDrawer({
                     </div>
                   </div>
 
-                  {/* 2. COLD OUTREACH PACK */}
                   <div className="info-panel">
                     <div className="info-panel-lbl" style={{ marginBottom: 8 }}>
-                      2. Серия из 3 холодных сообщений первым 50 ЛПР (EN · готово к отправке)
+                      2. Серия из 3 холодных сообщений ЛПР (EN)
                     </div>
                     <div style={{ display: "grid", gap: 10 }}>
                       {smokeKit.outreachPack.map((msg, idx) => (
-                        <div key={idx} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 7, padding: "11px 12px" }}>
+                        <div key={idx} style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, padding: "11px 12px" }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
                             <div>
                               <strong style={{ fontSize: 12.5 }}>{msg.channel}</strong>{" "}
                               <span style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>· {msg.timing}</span>
                             </div>
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              onClick={() => copyOutreach(idx, msg.subject, msg.body)}
-                            >
+                            <button type="button" className="btn btn-sm" onClick={() => copyOutreach(idx, msg.subject, msg.body)}>
                               {copiedIdx === idx ? "Скопировано" : "Скопировать"}
                             </button>
                           </div>
@@ -730,47 +908,34 @@ export default function ModelDossierDrawer({
                     </div>
                   </div>
 
-                  {/* 3. CUSTDEV SCRIPT & KILL/SCALE RULE */}
                   <div className="section-grid-2" style={{ marginBottom: 0 }}>
                     <div className="info-panel">
-                      <div className="info-panel-lbl">3. Скрипт 10-мин созвона на деньги</div>
-                      <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                        <strong>Заход:</strong> {smokeKit.custdevScript.opening}
+                      <div className="info-panel-lbl">3. Скрипт 10-мин созвона</div>
+                      <div style={{ fontSize: 12.5, marginBottom: 8 }}>{smokeKit.custdevScript.opening}</div>
+                      <div style={{ fontSize: 12.4, padding: "8px 10px", background: "var(--pass-soft)", border: "1px solid var(--pass-border)", borderRadius: 7, color: "var(--pass)", marginBottom: 8 }}>
+                        <strong>Вопрос на деньги:</strong> {smokeKit.custdevScript.killerMoneyQuestion}
                       </div>
-                      <div style={{ fontSize: 12.5, padding: "8px 10px", background: "var(--pass-soft)", border: "1px solid var(--pass-border)", borderRadius: 6, color: "var(--pass)", marginBottom: 8 }}>
-                        <strong>Вопрос-убийца на деньги:</strong> {smokeKit.custdevScript.killerMoneyQuestion}
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-                        <strong>Отработка «подумаю»:</strong> {smokeKit.custdevScript.objectionHandler}
-                      </div>
+                      <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>{smokeKit.custdevScript.objectionHandler}</div>
                     </div>
 
                     <div className="info-panel">
-                      <div className="info-panel-lbl">4. Правило Kill / Scale (на 14-й день)</div>
-                      <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                        <strong>Выборка:</strong> {smokeKit.killOrScaleRule.sampleSize}
-                      </div>
-                      <div style={{ fontSize: 12.2, padding: "7px 9px", background: "var(--fail-soft)", border: "1px solid var(--fail-border)", borderRadius: 6, color: "var(--fail)", marginBottom: 8 }}>
+                      <div className="info-panel-lbl">4. Правило Kill / Scale (14 дней)</div>
+                      <div style={{ fontSize: 12.4, marginBottom: 8 }}>{smokeKit.killOrScaleRule.sampleSize}</div>
+                      <div style={{ fontSize: 12.2, padding: "7px 9px", background: "var(--fail-soft)", border: "1px solid var(--fail-border)", borderRadius: 7, color: "var(--fail)", marginBottom: 8 }}>
                         <strong>KILL:</strong> {smokeKit.killOrScaleRule.killThreshold}
                       </div>
-                      <div style={{ fontSize: 12.2, padding: "7px 9px", background: "var(--pass-soft)", border: "1px solid var(--pass-border)", borderRadius: 6, color: "var(--pass)" }}>
+                      <div style={{ fontSize: 12.2, padding: "7px 9px", background: "var(--pass-soft)", border: "1px solid var(--pass-border)", borderRadius: 7, color: "var(--pass)" }}>
                         <strong>SCALE:</strong> {smokeKit.killOrScaleRule.scaleThreshold}
                       </div>
                     </div>
                   </div>
 
-                  {/* 4. DEVIL'S ADVOCATE STRESS TEST */}
                   <div className="devil-panel">
                     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--fail)" }}>
-                        <IconAlert size={14} /> Режим «Адвокат дьявола» · Жёсткий стресс-тест инвестора
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.2, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--fail)" }}>
+                        <IconAlert size={14} /> Pre-Mortem «Адвокат дьявола»
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => generateSmokeTestKit(true)}
-                        disabled={kitLoading}
-                      >
+                      <button type="button" className="btn btn-sm" onClick={() => generateSmokeTestKit(true)} disabled={kitLoading}>
                         {kitLoading ? "Пересборка..." : "Перегенерировать"}
                       </button>
                     </div>
@@ -779,19 +944,17 @@ export default function ModelDossierDrawer({
                     </h4>
                     <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
                       {smokeKit.devilsAdvocate.failureScenarios.map((sc, i) => (
-                        <div key={i} style={{ background: "var(--surface)", border: "1px solid var(--fail-border)", borderRadius: 6, padding: "9px 11px" }}>
-                          <div style={{ fontWeight: 700, fontSize: 12.5, color: "var(--fail)", marginBottom: 2 }}>
-                            {sc.title}
-                          </div>
-                          <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>{sc.mechanism}</div>
+                        <div key={i} style={{ background: "var(--surface)", border: "1px solid var(--fail-border)", borderRadius: 7, padding: "9px 11px" }}>
+                          <div style={{ fontWeight: 700, fontSize: 12.5, color: "var(--fail)", marginBottom: 2 }}>{sc.title}</div>
+                          <div style={{ fontSize: 12.4, color: "var(--ink-secondary)" }}>{sc.mechanism}</div>
                         </div>
                       ))}
                     </div>
                     <div style={{ fontSize: 12.3, color: "var(--ink-secondary)", marginBottom: 8 }}>
-                      <strong>Скрытые расходы на 90 дней:</strong> {smokeKit.devilsAdvocate.hiddenCosts90d}
+                      <strong>Скрытые расходы (90 дн.):</strong> {smokeKit.devilsAdvocate.hiddenCosts90d}
                     </div>
-                    <div style={{ fontSize: 12.5, padding: "9px 11px", background: "var(--surface)", border: "1px solid var(--border-strong)", borderRadius: 6 }}>
-                      <strong>Тест за 7 дней и $200 до написания кода:</strong> {smokeKit.devilsAdvocate.cheapExperiment7d}
+                    <div style={{ fontSize: 12.5, padding: "9px 11px", background: "var(--surface)", border: "1px solid var(--border-strong)", borderRadius: 7 }}>
+                      <strong>Фальсифицирующий тест за 7 дней и $200:</strong> {smokeKit.devilsAdvocate.cheapExperiment7d}
                     </div>
                   </div>
                 </>
