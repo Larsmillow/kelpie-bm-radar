@@ -551,6 +551,58 @@ textarea {
   color: var(--ink-muted);
 }
 
+.company-logo-box {
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.company-logo-box.fallback {
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.mobile-only-card-body {
+  display: none;
+}
+
+.mobile-metrics-tray {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.mobile-tray-cell {
+  background: var(--surface-alt);
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mobile-tray-lbl {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.mobile-tray-val {
+  font-size: 12.2px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
 .company-monogram {
   width: 34px;
   height: 34px;
@@ -1328,16 +1380,22 @@ textarea {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 9px;
-    padding: 14px;
+    gap: 11px;
+    padding: 15px 15px 13px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: var(--shadow-xs);
+    border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
   }
   .deal-row:last-child,
   .deal-row-rejected:last-child {
     border-bottom: 1px solid var(--border);
+  }
+
+  .mobile-only-card-body {
+    display: flex !important;
+    flex-direction: column;
+    gap: 11px;
   }
 
   .deal-subtitle {

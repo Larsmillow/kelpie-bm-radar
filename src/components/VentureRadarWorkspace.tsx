@@ -28,6 +28,8 @@ import ModelDossierDrawer from "./ModelDossierDrawer";
 import LiveScannerModal from "./LiveScannerModal";
 import MethodologyAuditTab from "./MethodologyAuditTab";
 import VentureRadarMap from "./VentureRadarMap";
+import CompanyLogo from "./CompanyLogo";
+import { formatValuationShort, localizeSector } from "@/lib/formatters";
 
 interface Props {
   initialModels: BusinessModelCard[];
@@ -37,26 +39,6 @@ const STORAGE_CUSTOM = "kelpie_radar_custom_v1";
 const STORAGE_SHORTLIST = "kelpie_radar_shortlist_v1";
 const STORAGE_NOTES = "kelpie_radar_notes_v1";
 const STORAGE_REJECTIONS = "kelpie_radar_owner_rejections_v2";
-
-const MONOGRAM_TINTS = [
-  { bg: "rgba(5, 150, 105, 0.10)", fg: "#059669" },
-  { bg: "rgba(37, 99, 235, 0.10)", fg: "#2563eb" },
-  { bg: "rgba(15, 23, 42, 0.08)", fg: "var(--ink)" },
-  { bg: "rgba(13, 148, 136, 0.11)", fg: "#0d9488" },
-  { bg: "rgba(79, 70, 229, 0.10)", fg: "#4f46e5" },
-];
-
-function getMonogram(company: string): string {
-  const words = company.trim().split(/[\s/&]+/).filter(Boolean);
-  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
-  return company.slice(0, 2).toUpperCase();
-}
-
-function getTint(company: string) {
-  let hash = 0;
-  for (let i = 0; i < company.length; i++) hash = company.charCodeAt(i) + ((hash << 5) - hash);
-  return MONOGRAM_TINTS[Math.abs(hash) % MONOGRAM_TINTS.length];
-}
 
 export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [customModels, setCustomModels] = useState<BusinessModelCard[]>([]);
@@ -713,18 +695,19 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                 <div className="deal-list-head">
                   <span title="Сравнить">±</span>
                   <span>Ранг</span>
-                  <span>Компания и бизнес-модель</span>
-                  <span>Старт · Бюджет</span>
-                  <span className="col-criteria-tablet-hide">К1–К5</span>
-                  <span>Шанс 90 дн.</span>
+                  <span>Компания и суть бизнес-модели</span>
+                  <span>Команда · Бюджет</span>
+                  <span className="col-criteria-tablet-hide">Критерии</span>
+                  <span>Шанс 1-й оплаты</span>
                   <span style={{ textAlign: "right" }}>Действия</span>
                 </div>
 
                 {displayPassed.map((m) => {
                   const isShort = shortlist.includes(m.id);
                   const isComp = compareIds.includes(m.id);
-                  const tint = getTint(m.exampleCompany);
                   const isTop3 = (m.rankFromTop || 99) <= 3 && !m.ownerDismissed;
+                  const ruSector = localizeSector(m.sector);
+                  const shortVal = formatValuationShort(m.companyValuation);
 
                   return (
                     <div
@@ -735,7 +718,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                       tabIndex={0}
                       onKeyDown={(e) => e.key === "Enter" && setSelectedId(m.id)}
                     >
-                      {/* Col 1: Compare checkbox (Desktop/Tablet) */}
+                      {/* ===== DESKTOP & TABLET CLEAN 1-LINE ROW ===== */}
                       <div className="hide-mobile" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
@@ -746,31 +729,17 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                         />
                       </div>
 
-                      {/* Col 2: Rank (Desktop/Tablet) */}
                       <div className="hide-mobile">
                         <span className={`rank-num ${isTop3 ? "top" : ""}`}>#{m.rankFromTop}</span>
                       </div>
 
-                      {/* Col 3: Avatar + Company + Crisp 1-line Title */}
-                      <div className="deal-main">
-                        <div
-                          className="company-monogram"
-                          style={{ background: tint.bg, color: tint.fg }}
-                        >
-                          {getMonogram(m.exampleCompany)}
-                        </div>
+                      <div className="deal-main hide-mobile">
+                        <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={36} />
                         <div className="deal-text">
                           <div className="deal-title-line">
-                            <span className="show-mobile-inline">
-                              <span className={`rank-num ${isTop3 ? "top" : ""}`} style={{ marginRight: 4 }}>
-                                #{m.rankFromTop}
-                              </span>
-                            </span>
                             <span className="deal-company">{m.exampleCompany}</span>
-                            <span className="hide-mobile" style={{ color: "var(--border-strong)" }}>
-                              ·
-                            </span>
-                            <span className="deal-subtitle hide-mobile">{m.name}</span>
+                            <span style={{ color: "var(--border-strong)" }}>·</span>
+                            <span className="deal-subtitle">{m.name}</span>
                             {m.isLiveScanned && <span className="badge badge-live">LIVE</span>}
                             {m.ownerDismissed && (
                               <span className="badge badge-fail">Отклонено вами</span>
@@ -781,17 +750,12 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                               </span>
                             )}
                           </div>
-                          <div className="mobile-subtitle-line">
-                            <div className="deal-subtitle" style={{ marginTop: 2 }}>
-                              {m.name}
-                            </div>
-                          </div>
                           <div className="deal-meta-line">
-                            <span className="mono">{m.companyValuation.split("(")[0].trim()}</span>
+                            <span className="mono">{shortVal}</span>
                             <span>·</span>
-                            <span>{m.sector}</span>
+                            <span>{ruSector}</span>
                             <span>·</span>
-                            <span className="mono">Увер. {m.averageConfidence}%</span>
+                            <span className="mono">Уверенность {m.averageConfidence}%</span>
                             <a
                               href={m.sourceUrl}
                               target="_blank"
@@ -805,27 +769,17 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                         </div>
                       </div>
 
-                      {/* Col 4: Capital-Light & Team */}
-                      <div className="mobile-row-meta-grid">
+                      <div className="hide-mobile">
                         <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
                           <span className={`badge ${m.teamFitLabel === "Соло" ? "badge-pass" : ""}`}>
-                            {m.teamFitLabel}
+                            {m.teamFitLabel === "Соло" ? "1 чел." : "B2B-сейлз"}
                           </span>
-                          <span className="badge mono" title="Минимальный бюджет до 1-й оплаты (Capital-Light)">
+                          <span className="badge mono" title="Ориентировочный бюджет на тест до 1-й оплаты">
                             ~${m.minBudgetUsd}
                           </span>
                         </div>
-                        <span className="show-mobile-inline">
-                          <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
-                            {m.adjustedProbability90d}%
-                          </span>
-                          <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)", marginLeft: 5 }}>
-                            ~{m.estimatedDaysToFirstPay} дн.
-                          </span>
-                        </span>
                       </div>
 
-                      {/* Col 5: Signal Bars for K1-K5 (Desktop) */}
                       <div className="col-criteria-tablet-hide hide-mobile" title="Все 5 критериев К1–К5 пройдены">
                         <div className="signal-bars">
                           {[8, 10, 12, 14, 16].map((h, i) => (
@@ -837,7 +791,6 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                         </span>
                       </div>
 
-                      {/* Col 6: Probability & Days */}
                       <div className="hide-mobile">
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                           <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
@@ -852,7 +805,6 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                         </div>
                       </div>
 
-                      {/* Col 7: Quick Actions */}
                       <div className="row-actions hide-mobile" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
@@ -870,6 +822,91 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                         >
                           →
                         </button>
+                      </div>
+
+                      {/* ===== NATIVE MOBILE FINTECH CARD (REVOLUT / TINKOFF CLARITY) ===== */}
+                      <div className="mobile-only-card-body">
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                            <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={40} />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: "-0.02em" }}>
+                                  {m.exampleCompany}
+                                </span>
+                                <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+                                  {shortVal}
+                                </span>
+                                {m.isLiveScanned && <span className="badge badge-live">LIVE</span>}
+                              </div>
+                              <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 1 }}>
+                                {ruSector} · Уверенность {m.averageConfidence}%
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`rank-num ${isTop3 ? "top" : ""}`} style={{ flexShrink: 0 }}>
+                            #{m.rankFromTop}
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: 13.4, fontWeight: 500, color: "var(--ink)", lineHeight: 1.42 }}>
+                          {m.name}
+                        </div>
+
+                        {m.antipatternWarning && (
+                          <div style={{ fontSize: 11.5, color: "var(--warn)", background: "var(--warn-soft)", border: "1px solid var(--warn-border)", padding: "6px 9px", borderRadius: 7 }}>
+                            {m.antipatternWarning}
+                          </div>
+                        )}
+
+                        <div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+                            <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-muted)" }}>
+                              Шанс 1-й оплаты за 90 дней
+                            </span>
+                            <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
+                              {m.adjustedProbability90d}%
+                            </span>
+                          </div>
+                          <div className="prob-bar-track" style={{ height: 6, marginTop: 0 }}>
+                            <div className="prob-bar-fill" style={{ width: `${m.adjustedProbability90d}%` }} />
+                          </div>
+                        </div>
+
+                        <div className="mobile-metrics-tray">
+                          <div className="mobile-tray-cell">
+                            <span className="mobile-tray-lbl">1-я оплата</span>
+                            <span className="mobile-tray-val mono">~{m.estimatedDaysToFirstPay} дн.</span>
+                          </div>
+                          <div className="mobile-tray-cell">
+                            <span className="mobile-tray-lbl">Бюджет теста</span>
+                            <span className="mobile-tray-val mono">~${m.minBudgetUsd}</span>
+                          </div>
+                          <div className="mobile-tray-cell">
+                            <span className="mobile-tray-lbl">Команда</span>
+                            <span className="mobile-tray-val" style={{ color: m.teamFitLabel === "Соло" ? "var(--pass)" : "var(--ink)" }}>
+                              {m.teamFitLabel === "Соло" ? "1 чел. (Соло)" : "Нужен сейлз"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 2 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <span className="badge badge-pass" style={{ fontSize: 10.5 }}>5/5 критериев</span>
+                            <a
+                              href={m.sourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ fontSize: 11.5, fontWeight: 600 }}
+                            >
+                              Источник ↗
+                            </a>
+                          </div>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+                            Открыть разбор →
+                          </span>
+                        </div>
                       </div>
                     </div>
                   );
@@ -939,15 +976,18 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                       ))}
                     </div>
 
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                        {m.exampleCompany}{" "}
-                        <span className="mono" style={{ fontWeight: 500, fontSize: 11.5, color: "var(--ink-muted)" }}>
-                          ({m.companyValuation.split("(")[0].trim()})
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12.2, color: "var(--ink-secondary)", marginTop: 2 }}>
-                        {m.name}
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                      <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={34} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                          {m.exampleCompany}{" "}
+                          <span className="mono" style={{ fontWeight: 500, fontSize: 11.5, color: "var(--ink-muted)" }}>
+                            ({formatValuationShort(m.companyValuation)})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12.2, color: "var(--ink-secondary)", marginTop: 2 }}>
+                          {m.name}
+                        </div>
                       </div>
                     </div>
 

@@ -235,7 +235,7 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
 Верни СТРОГО валидный JSON-объект со следующей структурой (все поля обязательны):
 {
   "name": "Чёткое название бизнес-модели на русском (1 строка)",
-  "sector": "Отрасль / категория (например, Vertical B2B SaaS)",
+  "sector": "Короткая категория строго на русском (2-3 слова, например: Локальный сервис, HR и кадры, Аналитика продаж)",
   "exampleCompany": "Название реальной зарубежной компании-эталона",
   "companyUrl": "https://...",
   "companyValuation": "Оценка / капитализация и факт (например: $1.8 млрд (раунд Series D / публичная NYSE))",
@@ -295,7 +295,7 @@ async function callLlmJson(userContext: string): Promise<Record<string, unknown>
           Authorization: `Bearer ${groqKey}`,
         },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: "openai/gpt-oss-120b",
           temperature: 0.2,
           response_format: { type: "json_object" },
           messages: [
@@ -318,7 +318,7 @@ async function callLlmJson(userContext: string): Promise<Record<string, unknown>
   if (geminiKey) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
         {
           method: "POST",
           signal: AbortSignal.timeout(16000),

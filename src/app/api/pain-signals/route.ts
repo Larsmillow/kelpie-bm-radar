@@ -162,7 +162,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: "openai/gpt-oss-120b",
           temperature: 0.2,
           response_format: { type: "json_object" },
           messages: [{ role: "user", content: prompt }],
@@ -189,7 +189,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
   if (geminiKey) {
     try {
       const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

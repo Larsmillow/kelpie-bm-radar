@@ -16,6 +16,8 @@ import {
   IconSearch,
   IconX,
 } from "./Icons";
+import CompanyLogo from "./CompanyLogo";
+import { localizeSector } from "@/lib/formatters";
 
 interface Props {
   model: EvaluatedModel | null;
@@ -295,16 +297,21 @@ export default function ModelDossierDrawer({
                   <IconX size={11} /> ОТСЕЯНА: {model.dynamicRejectCodes.join(" · ")}
                 </span>
               )}
-              <span className="badge">{model.sector}</span>
+              <span className="badge">{localizeSector(model.sector)}</span>
             </div>
-            <h2 style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.28, letterSpacing: "-0.025em" }}>
-              {model.exampleCompany} — {model.name}
-            </h2>
-            <div style={{ marginTop: 5, fontSize: 12.2, color: "var(--ink-muted)", display: "flex", flexWrap: "wrap", gap: 10 }}>
-              <span>{model.companyValuation}</span>
-              <a href={model.companyUrl} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
-                {model.companyDomain} <IconExternal size={11} />
-              </a>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <CompanyLogo domain={model.companyDomain} company={model.exampleCompany} size={42} />
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ fontSize: 17.5, fontWeight: 700, lineHeight: 1.28, letterSpacing: "-0.025em" }}>
+                  {model.exampleCompany} — {model.name}
+                </h2>
+                <div style={{ marginTop: 4, fontSize: 12.2, color: "var(--ink-muted)", display: "flex", flexWrap: "wrap", gap: 10 }}>
+                  <span>{model.companyValuation}</span>
+                  <a href={model.companyUrl} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
+                    {model.companyDomain} <IconExternal size={11} />
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
 
