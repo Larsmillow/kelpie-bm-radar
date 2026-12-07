@@ -93,8 +93,9 @@ export default function ModelDossierDrawer({
                     Место #{model.rankFromTop} из {model.totalPassedCount}
                   </span>
                   <span className="badge mono">
-                    Шанс за 90 дн.: {model.adjustedProbability90d}%
+                    Шанс за 90 дн.: {model.adjustedProbability90d}% (~{model.estimatedDaysToFirstPay} дн.)
                   </span>
+                  <span className="badge">{model.teamFitLabel}</span>
                 </>
               ) : (
                 <>

@@ -17,6 +17,8 @@ export interface EvaluatedModel extends BusinessModelCard {
   effectivePassed: boolean;
   dynamicRejectCodes: string[];
   adjustedProbability90d: number;
+  estimatedDaysToFirstPay: number;
+  teamFitLabel: "Соло · Вайбкодер" | "Нужен B2B-сейлз";
   averageConfidence: number;
   rankFromTop?: number; // 1 = highest probability among passed
   totalPassedCount?: number;
@@ -86,11 +88,20 @@ export function evaluatePortfolio(
 
     pct = Math.max(5, Math.min(94, pct));
 
+    const effectiveProb = effectivePassed ? pct : Math.min(35, m.baseProbability90d);
+    const rawDays = Math.round(108 - effectiveProb * 0.92) + (m.requiresEnterpriseSales ? 14 : 0);
+    const estimatedDaysToFirstPay = Math.max(18, Math.min(89, rawDays));
+    const teamFitLabel: "Соло · Вайбкодер" | "Нужен B2B-сейлз" = m.requiresEnterpriseSales
+      ? "Нужен B2B-сейлз"
+      : "Соло · Вайбкодер";
+
     return {
       ...m,
       effectivePassed,
       dynamicRejectCodes: dynamicCodes,
-      adjustedProbability90d: effectivePassed ? pct : Math.min(35, m.baseProbability90d),
+      adjustedProbability90d: effectiveProb,
+      estimatedDaysToFirstPay,
+      teamFitLabel,
       averageConfidence: avgConf,
     };
   });

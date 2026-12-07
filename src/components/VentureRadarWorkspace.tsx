@@ -185,6 +185,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         "Статус",
         "Ранг (1=Топ)",
         "Шанс запуска за 90 дн (%)",
+        "Срок до 1-й оплаты (дн.)",
+        "Команда на старт",
         "Название модели",
         "Компания-эталон",
         "Оценка компании",
@@ -208,6 +210,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         m.effectivePassed ? "ПРОШЛА" : "ОТСЕЯНА",
         m.effectivePassed ? String(m.rankFromTop || "") : "-",
         `${m.adjustedProbability90d}%`,
+        m.effectivePassed ? `~${m.estimatedDaysToFirstPay} дн.` : "-",
+        m.teamFitLabel,
         m.name,
         m.exampleCompany,
         m.companyValuation,
@@ -388,7 +392,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
           className={`tab-btn ${activeTab === "audit" ? "active" : ""}`}
           onClick={() => setActiveTab("audit")}
         >
-          Аудит критериев, ограничения v1 и план развития
+          Архитектура системы, аудит и ограничения v1
         </button>
       </nav>
 
@@ -406,9 +410,9 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                   <span className="badge badge-pass mono">{m.adjustedProbability90d}% за 90 дн.</span>
                 </div>
                 <div style={{ fontWeight: 700, fontSize: 13, lineHeight: 1.35 }}>{m.name}</div>
-                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", display: "flex", justifyContent: "space-between" }}>
-                  <span>{m.companyValuation.split("(")[0].trim()}</span>
-                  <span>Уверенность: {m.averageConfidence}%</span>
+                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span>{m.companyValuation.split("(")[0].trim()} · {m.teamFitLabel}</span>
+                  <span className="mono">~{m.estimatedDaysToFirstPay} дн. · увер. {m.averageConfidence}%</span>
                 </div>
               </div>
             ))}
@@ -639,12 +643,17 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                           </button>
                           {m.isLiveScanned && <span className="badge badge-live">LIVE SCAN</span>}
                         </div>
-                        <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-                          Эталон: <strong>{m.exampleCompany}</strong> ·{" "}
-                          <span className="mono">{m.companyValuation.split("(")[0].trim()}</span> ·{" "}
-                          <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11.5 }}>
-                            источник ({m.sourceDate}) ↗
-                          </a>
+                        <div style={{ fontSize: 12, color: "var(--ink-secondary)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                          <span>
+                            Эталон: <strong>{m.exampleCompany}</strong> ·{" "}
+                            <span className="mono">{m.companyValuation.split("(")[0].trim()}</span> ·{" "}
+                            <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11.5 }}>
+                              источник ({m.sourceDate}) ↗
+                            </a>
+                          </span>
+                          <span className="badge" style={{ fontSize: 10.5, padding: "1px 6px" }}>
+                            {m.teamFitLabel}
+                          </span>
                         </div>
                       </td>
                       <td>
@@ -677,7 +686,9 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                           <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
                             {m.adjustedProbability90d}%
                           </span>
-                          <span style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>1-я оплата</span>
+                          <span className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }} title="Реалистичная оценка срока до первой оплаты">
+                            ~{m.estimatedDaysToFirstPay} дн.
+                          </span>
                         </div>
                         <div className="prob-bar-track">
                           <div className="prob-bar-fill" style={{ width: `${m.adjustedProbability90d}%` }} />
@@ -896,6 +907,15 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                       ))}
                     </tr>
                     <tr>
+                      <td style={{ fontWeight: 700 }}>Срок до 1-й оплаты и команда</td>
+                      {compareModels.map((m) => (
+                        <td key={m.id}>
+                          <span className="mono" style={{ fontWeight: 700 }}>~{m.estimatedDaysToFirstPay} дн.</span>{" "}
+                          <span className="badge" style={{ marginLeft: 4 }}>{m.teamFitLabel}</span>
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
                       <td style={{ fontWeight: 700 }}>Формат выручки и чек</td>
                       {compareModels.map((m) => (
                         <td key={m.id}>{m.revenueFormat}</td>
@@ -975,7 +995,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       )}
 
       {/* TAB 4: AUDIT & LIMITATIONS */}
-      {activeTab === "audit" && <MethodologyAuditTab />}
+      {activeTab === "audit" && <MethodologyAuditTab passedModels={passedRanked} />}
 
       {/* SLIDE-OVER DOSSIER */}
       <ModelDossierDrawer
