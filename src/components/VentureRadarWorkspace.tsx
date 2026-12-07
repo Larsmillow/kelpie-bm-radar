@@ -20,6 +20,7 @@ import {
 import ModelDossierDrawer from "./ModelDossierDrawer";
 import LiveScannerModal from "./LiveScannerModal";
 import MethodologyAuditTab from "./MethodologyAuditTab";
+import VentureRadarMap from "./VentureRadarMap";
 
 interface Props {
   initialModels: BusinessModelCard[];
@@ -36,6 +37,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     sortDirection: "weak_to_strong", // Matches literal Section 1 wording by default, with Top-3 Podium above + 1-click toggle
   });
   const [showSliders, setShowSliders] = useState(false);
+  const [passedView, setPassedView] = useState<"table" | "map">("table");
   const [activeTab, setActiveTab] = useState<"passed" | "rejected" | "compare" | "audit">("passed");
   const [search, setSearch] = useState("");
   const [revFilter, setRevFilter] = useState("all");
@@ -276,13 +278,13 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         </div>
 
         <div className="topbar-actions no-print">
-          <button type="button" className="btn btn-primary" onClick={() => setScannerOpen(true)}>
-            <IconPlus size={14} /> Сканировать нишу / URL / Авто-поиск
+          <button type="button" className="btn btn-primary btn-scan-main" onClick={() => setScannerOpen(true)}>
+            <IconPlus size={14} /> <span className="hide-mobile">Сканировать нишу / URL / Авто-поиск</span><span className="show-mobile-inline">Сканировать / Авто-поиск</span>
           </button>
-          <button type="button" className="btn" onClick={exportCsv}>
-            <IconDownload size={14} /> Выгрузить CSV (Excel)
+          <button type="button" className="btn" onClick={exportCsv} title="Выгрузить базу в CSV для Excel">
+            <IconDownload size={14} /> <span className="hide-mobile">Выгрузить CSV (Excel)</span>
           </button>
-          <button type="button" className="btn" onClick={() => window.print()}>
+          <button type="button" className="btn hide-mobile" onClick={() => window.print()}>
             Печать
           </button>
           <button
@@ -425,20 +427,20 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                 <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--ink-muted)" }}>
                   Порядок рейтинга:
                 </span>
-                <div className="seg-group">
+                <div className="seg-group seg-sort-group">
                   <button
                     type="button"
                     className={`seg-btn ${strategy.sortDirection === "weak_to_strong" ? "active" : ""}`}
                     onClick={() => setStrategy((s) => ({ ...s, sortDirection: "weak_to_strong" }))}
                   >
-                    <IconSort size={12} /> От слабой к перспективной (по ТЗ: #{passedRanked.length} → #1)
+                    <IconSort size={12} /> <span className="hide-mobile">От слабой к перспективной (по ТЗ: #{passedRanked.length} → #1)</span><span className="show-mobile-inline">По ТЗ: #{passedRanked.length} → #1</span>
                   </button>
                   <button
                     type="button"
                     className={`seg-btn ${strategy.sortDirection === "strong_to_weak" ? "active" : ""}`}
                     onClick={() => setStrategy((s) => ({ ...s, sortDirection: "strong_to_weak" }))}
                   >
-                    Сначала самые перспективные (#1 → #{passedRanked.length})
+                    <span className="hide-mobile">Сначала самые перспективные (#1 → #{passedRanked.length})</span><span className="show-mobile-inline">Лидеры: #1 → #{passedRanked.length}</span>
                   </button>
                 </div>
               </div>
@@ -568,7 +570,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
             )}
           </div>
 
-          {/* SEARCH & FILTERS */}
+          {/* SEARCH, FILTERS & 2D RADAR VIEW TOGGLE */}
           <div className="filter-bar no-print">
             <div className="search-box">
               <IconSearch size={15} />
@@ -586,10 +588,30 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
               <option value="usage_based">Usage-based (подписка + оплата за объём)</option>
               <option value="non_custodial_split">Некастодиальная комиссия (Stripe Connect)</option>
             </select>
+            <div className="seg-group" style={{ height: 33, alignItems: "center" }}>
+              <button
+                type="button"
+                className={`seg-btn ${passedView === "table" ? "active" : ""}`}
+                onClick={() => setPassedView("table")}
+              >
+                Список / Таблица
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${passedView === "map" ? "active" : ""}`}
+                onClick={() => setPassedView("map")}
+              >
+                <IconRadar size={12} /> 2D-Радар «Зона удара»
+              </button>
+            </div>
           </div>
 
-          {/* PASSED TABLE */}
-          <div className="table-wrap">
+          {passedView === "map" ? (
+            <VentureRadarMap models={filteredPassed} onSelectModel={(id) => setSelectedId(id)} />
+          ) : (
+            <>
+              {/* DESKTOP & TABLET PASSED TABLE */}
+              <div className="table-wrap desktop-table-only">
             <table className="radar-table">
               <thead>
                 <tr>
@@ -715,6 +737,94 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
               </tbody>
             </table>
           </div>
+
+              {/* MOBILE NATIVE DEAL CARDS (PASSED) */}
+              <div className="mobile-cards-list">
+                {filteredPassed.map((m) => {
+                  const isShort = shortlist.includes(m.id);
+                  const isComp = compareIds.includes(m.id);
+                  return (
+                    <article key={m.id} className="mobile-deal-card">
+                      <div className="mobile-card-top">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span className={`rank-pill ${m.rankFromTop && m.rankFromTop <= 3 ? "top1" : ""}`}>
+                            #{m.rankFromTop} / {m.totalPassedCount}
+                          </span>
+                          <span className="badge" style={{ fontSize: 10 }}>{m.teamFitLabel}</span>
+                          {m.isLiveScanned && <span className="badge badge-live">LIVE</span>}
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
+                            {m.adjustedProbability90d}%
+                          </span>
+                          <span className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginLeft: 5 }}>
+                            ~{m.estimatedDaysToFirstPay} дн.
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="prob-bar-track" style={{ marginTop: 0 }}>
+                        <div className="prob-bar-fill" style={{ width: `${m.adjustedProbability90d}%` }} />
+                      </div>
+
+                      <button type="button" className="model-title-btn" style={{ fontSize: 14 }} onClick={() => setSelectedId(m.id)}>
+                        {m.name}
+                      </button>
+
+                      <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+                        Эталон: <strong>{m.exampleCompany}</strong> ·{" "}
+                        <span className="mono">{m.companyValuation.split("(")[0].trim()}</span> ·{" "}
+                        <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer">
+                          источник ↗
+                        </a>
+                      </div>
+
+                      <div style={{ fontSize: 12, color: "var(--ink-muted)", background: "var(--surface-alt)", padding: "7px 9px", borderRadius: 6, border: "1px solid var(--border)" }}>
+                        <strong style={{ color: "var(--ink-secondary)" }}>Чек:</strong> {m.revenueFormat}
+                        <div style={{ marginTop: 3 }}>
+                          <strong style={{ color: "var(--warn)" }}>Точка отказа:</strong> {m.failurePoint.slice(0, 105)}
+                          {m.failurePoint.length > 105 ? "..." : ""}
+                        </div>
+                      </div>
+
+                      <div className="mobile-card-footer">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <div className="crit-dots">
+                            {["1", "2", "3", "4", "5"].map((n) => (
+                              <span key={n} className="crit-dot ok">{n}</span>
+                            ))}
+                          </div>
+                          <span className="mono" style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>
+                            {m.averageConfidence}%
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isComp ? "btn-accent" : ""}`}
+                            onClick={() => toggleCompare(m.id)}
+                          >
+                            {isComp ? "В сравн." : "Сравн."}
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isShort ? "btn-primary" : ""}`}
+                            onClick={() => toggleShortlist(m.id)}
+                            aria-label="Шорт-лист"
+                          >
+                            <IconBookmark size={12} filled={isShort} />
+                          </button>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => setSelectedId(m.id)}>
+                            Открыть
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -747,7 +857,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
             </div>
           </div>
 
-          <div className="table-wrap">
+          <div className="table-wrap desktop-table-only">
             <table className="radar-table">
               <thead>
                 <tr>
@@ -837,6 +947,61 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
               </tbody>
             </table>
           </div>
+
+          {/* MOBILE NATIVE CARDS (REJECTED) */}
+          <div className="mobile-cards-list">
+            {filteredRejected.map((m) => {
+              const c = m.criteria;
+              const flags = [
+                ["1", c.c1_legal_online.passed],
+                ["2", c.c2_recurring.passed],
+                ["3", c.c3_no_custody_credit_ins.passed],
+                ["4", c.c4_no_trading_gov.passed],
+                ["5", c.c5_proven_300m.passed],
+              ] as const;
+              return (
+                <article key={m.id} className="mobile-deal-card">
+                  <div className="mobile-card-top">
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      {m.dynamicRejectCodes.map((code) => (
+                        <span key={code} className="badge badge-fail">
+                          <IconX size={10} /> {code}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>
+                      Увер. {m.averageConfidence}%
+                    </span>
+                  </div>
+                  <button type="button" className="model-title-btn" style={{ fontSize: 14 }} onClick={() => setSelectedId(m.id)}>
+                    {m.name}
+                  </button>
+                  <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+                    Пример: <strong>{m.exampleCompany}</strong> ({m.companyValuation.split("(")[0].trim()})
+                  </div>
+                  <div style={{ fontSize: 12.2, color: "var(--ink)" }}>
+                    {m.primaryRejectReason ||
+                      "Отключена политикой запрета платёжного сплита в настройках стратегии."}
+                  </div>
+                  <div className="mobile-card-footer">
+                    <div className="crit-dots">
+                      {flags.map(([num, ok]) => (
+                        <span key={num} className={`crit-dot ${ok ? "ok" : "no"}`}>{num}</span>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11.5 }}>
+                        Источник ↗
+                      </a>
+                      <button type="button" className="btn btn-sm" onClick={() => setSelectedId(m.id)}>
+                        Разбор
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </>
       )}
 
@@ -858,11 +1023,12 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                 Ни одной модели не выбрано. Отметьте 2–4 строки галочками на вкладке «Рейтинг прошедших моделей».
               </div>
             ) : (
-              <div className="table-wrap">
-                <table className="radar-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 175 }}>Параметр сравнения</th>
+              <>
+                <div className="table-wrap desktop-table-only">
+                  <table className="radar-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 175 }}>Параметр сравнения</th>
                       {compareModels.map((m) => (
                         <th key={m.id}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
@@ -946,6 +1112,30 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                   </tbody>
                 </table>
               </div>
+              <div className="mobile-compare-list">
+                {compareModels.map((m) => (
+                  <div key={m.id} className="info-panel" style={{ display: "grid", gap: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <span className="rank-pill top1">#{m.rankFromTop || "-"} {m.exampleCompany}</span>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <span className="badge badge-pass mono">{m.adjustedProbability90d}% · ~{m.estimatedDaysToFirstPay} дн.</span>
+                        <button type="button" className="btn btn-sm" onClick={() => toggleCompare(m.id)}>Убрать</button>
+                      </div>
+                    </div>
+                    <button type="button" className="model-title-btn" onClick={() => setSelectedId(m.id)}>{m.name}</button>
+                    <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+                      <strong>Команда:</strong> {m.teamFitLabel} · <strong>Чек:</strong> {m.revenueFormat}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+                      <strong>Клин:</strong> {m.blueprint90d?.wedgeAgainstGiant || "—"}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--warn)" }}>
+                      <strong>Точка отказа:</strong> {m.failurePoint}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              </>
             )}
           </div>
 
@@ -1014,6 +1204,54 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         existingCompanyNames={allModels.map((m) => m.exampleCompany)}
         onAddCards={handleAddScannedCards}
       />
+
+      {/* NATIVE MOBILE STICKY BOTTOM TAB BAR */}
+      <nav className="mobile-bottom-nav no-print" aria-label="Мобильная навигация">
+        <button
+          type="button"
+          className={`mob-nav-btn ${activeTab === "passed" ? "active" : ""}`}
+          onClick={() => setActiveTab("passed")}
+        >
+          <IconCheck size={16} />
+          <span>Рейтинг</span>
+          <span className="mob-nav-badge">{passedRanked.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`mob-nav-btn ${activeTab === "rejected" ? "active" : ""}`}
+          onClick={() => setActiveTab("rejected")}
+        >
+          <IconX size={16} />
+          <span>Отсев</span>
+          <span className="mob-nav-badge">{rejectedList.length}</span>
+        </button>
+        <button
+          type="button"
+          className="mob-nav-btn scan-cta"
+          onClick={() => setScannerOpen(true)}
+        >
+          <IconPlus size={18} />
+          <span>Скан</span>
+        </button>
+        <button
+          type="button"
+          className={`mob-nav-btn ${activeTab === "compare" ? "active" : ""}`}
+          onClick={() => setActiveTab("compare")}
+        >
+          <IconBookmark size={16} filled={activeTab === "compare"} />
+          <span>Сравн.</span>
+          <span className="mob-nav-badge">{compareModels.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`mob-nav-btn ${activeTab === "audit" ? "active" : ""}`}
+          onClick={() => setActiveTab("audit")}
+        >
+          <IconRadar size={16} />
+          <span>Система</span>
+          <span className="mob-nav-badge">v2</span>
+        </button>
+      </nav>
     </div>
   );
 }
