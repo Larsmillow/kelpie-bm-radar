@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { BusinessModelCard } from "@/types/radar";
-import { IconRadar, IconSearch } from "./Icons";
+import { IconSearch } from "./Icons";
+import VentureRadarLogo from "./VentureRadarLogo";
 
 interface Props {
   open: boolean;
@@ -108,8 +109,8 @@ export default function LiveScannerModal({
     <div className="backdrop backdrop-center" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--surface-alt)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 15 }}>
-            <IconRadar size={17} /> Живой сканер бизнес-моделей в открытом интернете
+          <div style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 700, fontSize: 15 }}>
+            <VentureRadarLogo size={24} /> Живой сканер бизнес-моделей в открытом интернете
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose} disabled={loading}>
             Закрыть

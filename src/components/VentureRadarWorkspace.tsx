@@ -29,6 +29,7 @@ import LiveScannerModal from "./LiveScannerModal";
 import MethodologyAuditTab from "./MethodologyAuditTab";
 import VentureRadarMap from "./VentureRadarMap";
 import CompanyLogo from "./CompanyLogo";
+import VentureRadarLogo from "./VentureRadarLogo";
 import { formatValuationShort, localizeSector } from "@/lib/formatters";
 
 interface Props {
@@ -335,8 +336,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       <header className="app-header no-print">
         <div className="app-header-inner">
           <div className="brand-group">
-            <div className="brand-mark">
-              <IconRadar size={16} />
+            <div className="brand-logo-wrap">
+              <VentureRadarLogo size={32} />
             </div>
             <span className="brand-name">Venture Radar</span>
             <span className="brand-pill">Global · без СНГ</span>
