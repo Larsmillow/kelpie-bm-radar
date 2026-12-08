@@ -69,16 +69,13 @@ export function getStorageStatus(): StorageStatus {
     return {
       configured: false,
       provider: "memory",
-      label: "Локальный кэш сервера + localStorage (облачная KV-БД не подключена)",
+      label: "Резервный кэш в памяти (Redis не подключён)",
     };
   }
   return {
     configured: true,
     provider: cfg.provider,
-    label:
-      cfg.provider === "upstash"
-        ? "Облачное хранилище Upstash Redis REST подключено"
-        : "Облачное хранилище Vercel KV REST подключено",
+    label: "Облачная БД: Upstash Redis (подключена)",
   };
 }
 
@@ -281,6 +278,9 @@ export async function getRecentDigestModelIds(): Promise<string[]> {
     .filter((e) => e && e.id && Date.parse(e.sentAt || "") > cutoffMs)
     .map((e) => e.id);
 }
+
+export const getStoredModels = getStoredCustomModels;
+export const getDiscoveryStats = getFunnelStats;
 
 export async function recordDigestSentIds(ids: string[]): Promise<void> {
   const cleanIds = ids.filter(Boolean);

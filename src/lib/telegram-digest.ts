@@ -184,8 +184,8 @@ export function buildLeadCaption(model: EvaluatedModel, rankIndex: number): stri
   // Concrete 14-day stop-cock kill metric (<= 90 chars)
   const rawStop =
     model.teamFitLabel === "Соло"
-      ? "< 4 ответов или 0 триалов с 50 касаний — меняем нишу без потерь."
-      : "< 3 назначенных демо с 50 писем ЛПР — закрываем гипотезу на 14-й день.";
+      ? "меньше 2 демо-звонков или 3 целевых ответов с 50 касаний — меняем нишу без потерь."
+      : "меньше 2 демо-звонков с 50 писем ЛПР — закрываем гипотезу на 14-й день.";
   const stopLine = escapeTelegramHtml(truncateSentence(rawStop, 90));
 
   const layer1 = `<b>№ ${rank} · ${company}</b> — ${sector}`;

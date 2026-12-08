@@ -176,7 +176,7 @@ async function queryWikipediaCompany(rawTerm: string): Promise<WikipediaEvidence
     searchUrl.searchParams.set("action", "query");
     searchUrl.searchParams.set("list", "search");
     searchUrl.searchParams.set("srsearch", `${cleaned} software OR company OR platform`);
-    searchUrl.searchParams.set("srlimit", "3");
+    searchUrl.searchParams.set("srlimit", "5");
     searchUrl.searchParams.set("format", "json");
 
     const sRes = await fetch(searchUrl.toString(), {
@@ -193,7 +193,19 @@ async function queryWikipediaCompany(rawTerm: string): Promise<WikipediaEvidence
     if (!hits.length) return empty;
 
     const keyToken = cleaned.toLowerCase().split(/\s+/)[0];
+    const companyRe =
+      /software|company|platform|founded|inc\.|corp|saas|startup|analytics|headquartered|revenue|valuation|y combinator/i;
     const matchedHit =
+      hits.find(
+        (h) =>
+          (h.title || "").toLowerCase().includes(keyToken) &&
+          companyRe.test(`${h.title} ${h.snippet || ""}`)
+      ) ||
+      hits.find(
+        (h) =>
+          companyRe.test(`${h.title} ${h.snippet || ""}`) &&
+          (h.snippet || "").toLowerCase().includes(keyToken)
+      ) ||
       hits.find((h) => (h.title || "").toLowerCase().includes(keyToken)) ||
       hits.find((h) => (h.snippet || "").toLowerCase().includes(keyToken));
     if (!matchedHit?.title) return empty;
@@ -206,7 +218,7 @@ async function queryWikipediaCompany(rawTerm: string): Promise<WikipediaEvidence
     extractUrl.searchParams.set("action", "query");
     extractUrl.searchParams.set("prop", "extracts");
     extractUrl.searchParams.set("explaintext", "true");
-    extractUrl.searchParams.set("exchars", "3600");
+    extractUrl.searchParams.set("exchars", "6000");
     extractUrl.searchParams.set("titles", exactTitle);
     extractUrl.searchParams.set("format", "json");
 
@@ -267,6 +279,7 @@ function evaluatePublicScaleEvidence(params: {
   wiki: WikipediaEvidence;
   ycMatch?: YcCompany;
   siteInfo: SiteTelemetry | null;
+  stories?: HnStory[];
 }): ScaleVerificationResult {
   const sources: Array<{ label: string; text: string }> = [];
   if (params.wiki.found && params.wiki.extract) {
@@ -282,6 +295,12 @@ function evaluatePublicScaleEvidence(params: {
     const sText = `${params.siteInfo.title} ${params.siteInfo.description} ${params.siteInfo.textSnippet}`.trim();
     if (sText) {
       sources.push({ label: `Сайт ${params.siteInfo.domain}`, text: sText });
+    }
+  }
+  if (params.stories?.length) {
+    const hnText = params.stories.map((s) => `${s.title || ""} ${s.story_text || ""}`).join(" ").trim();
+    if (hnText) {
+      sources.push({ label: "HN Press Index", text: hnText });
     }
   }
 
@@ -473,7 +492,12 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
 ЖЁСТКИЕ ПРАВИЛА СТИЛЯ И ДОСТОВЕРНОСТИ:
 - СТРОГО БЕЗ ЭМОДЗИ. Ни одного эмодзи ни в одном поле.
 - Пиши сухим, точным, предметным русским языком. Никакой ИИ-воды ("инновационный", "революционный", "уникальный", "оптимизировать процессы").
-- КРИТИЧНО ПРО ОЦЕНКУ КОМПАНИИ (К5): ЗАПРЕЩЕНО выдумывать оценку или ARR компании! Опирайся ТОЛЬКО на факты из поля "scaleVerification" / "wikipedia" / "ycRegistryMatch" / "liveSiteTelemetry". Если scaleVerification.confirmed300m === false, ставь для c5_proven_300m.confidence <= 64 (низкая уверенность) и явно пиши в примечании К5: "${K5_UNVERIFIED_NOTE}".
+- ОЧЕНЬ ВАЖНО ПРО "exampleCompany" и "analogReference":
+  * Поле "exampleCompany" должно ВСЕГДА содержать название ИМЕННО проверяемого кандидата/продукта из "userQuery" / "ycRegistryMatch" / "hackerNewsSeed". КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО подменять "exampleCompany" на имя крупного конкурента (не пиши GitHub, ADP, Salesforce вместо самого кандидата)!
+  * КРИТИЧНО ПРО ОЦЕНКУ КОМПАНИИ И К5 ($300M+): ЗАПРЕЩЕНО выдумывать собственные $300M+ или ARR для проверяемой компании! Опирайся ТОЛЬКО на факты из "scaleVerification" / "wikipediaExtract" / "ycRegistryMatch" / "liveSiteTelemetry". Используй 3 чётких состояния К5:
+    1) Если scaleVerification.confirmed300m === true: оставь "analogReference": null, пиши статус «Подтверждён ($300M+)» с реальной цифрой и годом из источников, confidence >= 84.
+    2) Если scaleVerification.confirmed300m === false, но кандидат (например из YC или Show HN) на ранней стадии воспроизводит бизнес-модель конкретного известного мирового эталона масштаба $300M+ (например, ServiceTitan, Podium, Gorgias, GitHub, Datadog, Figma, Linear и т.п.) — обязательно заполни объект "analogReference": { "companyName": "Реальный эталон $300M+", "valuationWithYear": "$... (год/раунд/ARR/M&A)" }, ставь для c5_proven_300m confidence 74–78 и явно пиши в примечании К5: «Подтверждён по аналогу (<Имя эталона>, <Оценка>)».
+    3) Если ни собственные цифры $300M+, ни очевидный глобальный эталон $300M+ не подтверждаются — оставь "analogReference": null, ставь c5_proven_300m.confidence <= 62 (низкая уверенность) и пиши: "${K5_UNVERIFIED_NOTE}".
 - Если бизнес работает только в СНГ (РФ, Казахстан, Беларусь, Узбекистан и др.) — ставь geoExcluded = true и passedAll = false.
 - Особое внимание скрытым ловушкам:
   * К1 (Законно, 100% онлайн, без своей лицензии до первого клиента): отсекай телемедицину с рецептами, банкинг, брокеров, гемблинг, а также модели, требующие физического производства/монтажа IoT-датчиков или офлайн-точек.
@@ -485,10 +509,11 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
 {
   "name": "Чёткое название бизнес-модели на русском (1 строка)",
   "sector": "Короткая категория строго на русском (2-3 слова, например: Локальный сервис, HR и кадры, Аналитика продаж)",
-  "exampleCompany": "Название реальной зарубежной компании-эталона",
+  "exampleCompany": "Точное имя проверяемого продукта или компании-кандидата (НЕ заменять конкурентом-аналогом!)",
   "companyUrl": "https://...",
-  "companyValuation": "Подтверждённая оценка / ARR с годом из переданных источников или 'Публичная оценка/ARR не подтверждены автоматически'",
+  "companyValuation": "Подтверждённая оценка / ARR с годом или пометка о проверке К5 / аналоге",
   "valuationOrderUsdM": 300,
+  "analogReference": { "companyName": "Имя глобального эталона $300M+ или пустая строка", "valuationWithYear": "$... (год/раунд)" },
   "howItMakesMoney": "На чём конкретно зарабатывает (2 плотных предложения)",
   "revenueFormat": "Формат выручки и типичный чек в $",
   "revenueTypeTag": "b2b_saas | usage_based | non_custodial_split | one_off | financial_risk",
@@ -604,7 +629,7 @@ function sanitizeCard(
   fallbackSourceDate: string,
   discoverySource: string,
   scaleCheck: ScaleVerificationResult,
-  meta?: { isHeuristicFallback?: boolean; sourceVerifiedHttp?: boolean }
+  meta?: { isHeuristicFallback?: boolean; sourceVerifiedHttp?: boolean; pinnedCompanyName?: string }
 ): BusinessModelCard {
   const cObj = (raw.criteria || {}) as Record<string, Record<string, unknown>>;
   const mkCrit = (k: string, defNote: string) => ({
@@ -613,13 +638,41 @@ function sanitizeCard(
     note: String(cObj[k]?.note || defNote),
   });
 
+  const resolvedCompanyName =
+    (meta?.pinnedCompanyName && meta.pinnedCompanyName.trim()) ||
+    String(raw.exampleCompany || "").trim() ||
+    "SaaS Startup";
+
+  const analogObj =
+    raw.analogReference && typeof raw.analogReference === "object"
+      ? (raw.analogReference as { companyName?: unknown; valuationWithYear?: unknown })
+      : null;
+  const analogName = String(analogObj?.companyName || "").trim();
+  const analogVal = String(analogObj?.valuationWithYear || "").trim();
+  const targetCompanyLower = resolvedCompanyName.toLowerCase().trim();
+  const isValidAnalog =
+    !scaleCheck.confirmed300m &&
+    analogName.length >= 2 &&
+    !/^(нет|none|null|n\/a|unknown|не найден)/i.test(analogName) &&
+    analogName.toLowerCase() !== targetCompanyLower &&
+    /\$\s*(?:[3-9]\d{2}|\d{4,})\s*(?:m|mn|млн)|\$\s*\d+(?:[.,]\d+)?\s*(?:b|bn|billion|млрд)/i.test(
+      analogVal
+    );
+
   const k5Crit = mkCrit("c5_proven_300m", K5_UNVERIFIED_NOTE);
-  // Strict hallucination guard: if public sources did NOT confirm $300M+, force Low (<70%) confidence + explicit note
-  if (!scaleCheck.confirmed300m) {
+  // Strict 3-state K5 verification: Direct $300M+ / Verified Analog / Manual Review Required
+  if (scaleCheck.confirmed300m) {
+    k5Crit.passed = true;
+    k5Crit.confidence = Math.max(84, k5Crit.confidence);
+    if (!/^подтверждён\s*\(\$300m\+\)/i.test(k5Crit.note)) {
+      k5Crit.note = `Подтверждён ($300M+): ${k5Crit.note}`;
+    }
+  } else if (isValidAnalog) {
+    k5Crit.confidence = Math.min(80, Math.max(72, k5Crit.confidence));
+    k5Crit.note = `Подтверждён по аналогу (${analogName}, ${analogVal}): сама компания на ранней стадии, бизнес-модель подтверждена эталоном $300M+.`;
+  } else {
     k5Crit.confidence = Math.min(k5Crit.confidence, 62);
     k5Crit.note = K5_UNVERIFIED_NOTE;
-  } else if (k5Crit.confidence < 75) {
-    k5Crit.confidence = 82;
   }
 
   const criteria = {
@@ -680,17 +733,21 @@ function sanitizeCard(
 
   const finalCompanyValuation = scaleCheck.confirmed300m
     ? String(raw.companyValuation || scaleCheck.extractedValuationLabel || "$300M+ (подтверждено открытыми источниками)")
-    : K5_UNVERIFIED_NOTE;
+    : isValidAnalog
+    ? `Ранняя стадия · аналог К5: ${analogName} (${analogVal})`
+    : "Требуется ручная проверка К5 (оценка/ARR не подтверждены)";
 
   const finalOrderUsdM = scaleCheck.confirmed300m
     ? Math.max(300, Number(raw.valuationOrderUsdM) || scaleCheck.extractedOrderUsdM || 300)
+    : isValidAnalog
+    ? Math.max(300, Number(raw.valuationOrderUsdM) || 300)
     : Math.min(250, Math.max(10, Number(raw.valuationOrderUsdM) || 50));
 
   return {
     id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: String(raw.name || "Облачная B2B SaaS-модель"),
     sector: String(raw.sector || "B2B Software"),
-    exampleCompany: String(raw.exampleCompany || domain),
+    exampleCompany: resolvedCompanyName || domain,
     companyUrl: compUrl,
     companyDomain: domain,
     companyValuation: finalCompanyValuation,
@@ -833,12 +890,13 @@ export async function scanSingleQuery(
     wiki: wikiInfo,
     ycMatch: matchedYc,
     siteInfo,
+    stories,
   });
 
   if (scaleVerification.confirmed300m) {
-    telemetryLog.push(`Факт К5 ($300M+) подтверждён автоматически: ${scaleVerification.extractedValuationLabel}`);
+    telemetryLog.push(`Статус К5: Подтверждён ($300M+) — ${scaleVerification.extractedValuationLabel}`);
   } else {
-    telemetryLog.push(`К5 не подтверждён автоматически — будет выставлена уверенность «Низкая (<70%)» (${K5_UNVERIFIED_NOTE})`);
+    telemetryLog.push("Статус К5: прямые цифры $300M+ в открытой выдаче не найдены — проверяем наличие глобального аналога $300M+ или ставим «Требуется ручная проверка К5»");
   }
 
   const bestStory = stories.find((s) => s.url) || stories[0];
@@ -947,6 +1005,9 @@ export async function scanSingleQuery(
       {
         isHeuristicFallback: false,
         sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc || wikiInfo.found),
+        pinnedCompanyName:
+          matchedYc?.name ||
+          (hnPrefetched ? extractShowHnProductName(hnPrefetched.title) : undefined),
       }
     );
     return { card, telemetryLog };

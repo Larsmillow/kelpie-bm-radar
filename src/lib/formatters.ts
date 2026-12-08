@@ -94,8 +94,76 @@ export const AI_VERDICT_BADGE = "AI-анализ (требует проверк�
 export const K5_UNVERIFIED_NOTE =
   "Публичная оценка/ARR не подтверждены автоматически — требуется ручная проверка К5";
 
+export type ModelTier = "Тир A" | "Тир B" | "Тир C";
+
+export function getModelTier(score: number): ModelTier {
+  if (score >= 78) return "Тир A";
+  if (score >= 68) return "Тир B";
+  return "Тир C";
+}
+
 export function formatValuationShort(raw: string): string {
   return (raw || "").split("(")[0].trim();
+}
+
+export function formatValuationWithYear(raw: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (/требуется ручная проверка/i.test(s)) return "Требуется ручная проверка К5";
+  if (/аналог\s+к5:/i.test(s)) return s;
+  const shortVal = s.split("(")[0].trim();
+  const parenMatch = s.match(/\(([^)]+)\)/);
+  if (!parenMatch) return shortVal;
+  const inside = parenMatch[1];
+  const roundMatch = inside.match(/раунд[^,;)]*?(20\d{2})/i);
+  if (roundMatch) return `${shortVal} (раунд ${roundMatch[1]})`;
+  const years = inside.match(/20\d{2}/g);
+  const yearTag = years ? years[years.length - 1] : "";
+  if (/M&A|сделк/i.test(inside) && yearTag) return `${shortVal} (M&A ${yearTag})`;
+  if (/NYSE|NASDAQ/i.test(inside)) {
+    return `${shortVal} (${inside.replace(/^публичная компания на\s+/i, "").trim()})`;
+  }
+  if (yearTag) return `${shortVal} (${yearTag})`;
+  return shortVal;
+}
+
+export function buildRankReasonLine(model: {
+  rankFromTop?: number | null;
+  adjustedProbability90d: number;
+  scoreBreakdown: BusinessModelCard["scoreBreakdown"];
+  estimatedDaysRange: string;
+  minBudgetUsd: number;
+  requiresEnterpriseSales?: boolean;
+}): string {
+  const rank = model.rankFromTop ?? 1;
+  const tier = getModelTier(model.adjustedProbability90d);
+  const sb = model.scoreBreakdown;
+
+  const candidates = [
+    {
+      ratio: (sb?.mvpSpeed ?? 0) / 25,
+      phrase: "узкий MVP собирается без лишней архитектуры",
+    },
+    {
+      ratio: (sb?.timeToFirstDollar ?? 0) / 25,
+      phrase: `быстрый выход на 1-ю оплату (${model.estimatedDaysRange})`,
+    },
+    {
+      ratio: (sb?.acquisitionEase ?? 0) / 20,
+      phrase: "прямой доступ к ЛПР без долгих согласований",
+    },
+    {
+      ratio: (sb?.lowComplianceFriction ?? 0) / 15,
+      phrase: "не требуются финтех- или медлицензии на старте",
+    },
+    {
+      ratio: (sb?.entryWindow ?? 0) / 15,
+      phrase: "широкое ценовое окно клина против дорогих гигантов",
+    },
+  ].sort((a, b) => b.ratio - a.ratio);
+
+  const topTwo = candidates.slice(0, 2).map((c) => c.phrase);
+  return `№${rank} в рейтинге (${tier}), потому что ${topTwo[0]} и ${topTwo[1]}.`;
 }
 
 export function getConfidenceTierShort(confidence: number): "Высокая" | "Средняя" | "Низкая" {

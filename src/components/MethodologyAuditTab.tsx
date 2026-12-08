@@ -71,6 +71,39 @@ const CRITERIA_SUMMARY = [
   { code: "К5", rule: "Доказанный масштаб $300M+", detail: "Проверка оценки/ARR по Wikipedia Search/Summary API, YC Top Companies и открытой отчётности." },
 ];
 
+const TZ_IMPROVEMENTS = [
+  {
+    num: "01",
+    title: "Платёжные рельсы и юрисдикция собственника",
+    detail:
+      "Заранее зафиксировать доступность Stripe/эквайринга и юрлица США (EIN) в географии команды, чтобы комплаенс-барьеры (например A2P 10DLC) не ломали тест на 2-й неделе.",
+  },
+  {
+    num: "02",
+    title: "Синергия с действующими бизнесами собственника",
+    detail:
+      "Добавить повышающий коэффициент для ниш, где первых 10 платных клиентов можно привести сразу из существующей базы или партнёрских компаний без холодного выкупа трафика.",
+  },
+  {
+    num: "03",
+    title: "Жёсткий порог «первой оплаты» за 90 дней",
+    detail:
+      "Заменить абстрактную первую оплату конкретным целевым критерием: например, «N платных пилотов или $X повторяющегося MRR к 90-му дню с подтверждённым автосписанием».",
+  },
+  {
+    num: "04",
+    title: "Разделение К2/К3 и точный контур К4 для аналитики",
+    detail:
+      "Отдельно отделить регулярную комиссию Direct Charges (К2) от кастодиального хранения чужих денег (К3), а не-брокерскую B2B-аналитику без исполнения сделок не рубить жёстким К4 автоматически.",
+  },
+  {
+    num: "05",
+    title: "Опора К5 на актуальный ARR вместо раундов 2021 года",
+    detail:
+      "Якорить критерий масштаба $300M+ к реальному ARR/выручке и сделкам M&A, а не к пиковым венчурным оценкам 2021 года, сохраняя сортировку от сильных к слабым по умолчанию.",
+  },
+];
+
 export default function MethodologyAuditTab({
   passedModels,
   funnelStats,
@@ -179,12 +212,14 @@ export default function MethodologyAuditTab({
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, fontSize: 12.4, color: "var(--ink-secondary)" }}>
           <span className={`tg-status-pill ${effectiveStorage?.configured ? "connected" : "pending"}`}>
             <span className="tg-status-dot" />
-            {effectiveStorage
-              ? effectiveStorage.label
-              : "Проверка подключения серверного хранилища..."}
+            {effectiveStorage === null
+              ? "Проверка подключения серверного хранилища..."
+              : effectiveStorage.configured
+              ? "Облачная БД: Upstash Redis (подключена)"
+              : "Резервный кэш в памяти (Redis не подключён)"}
           </span>
           <span>
-            Все ручные сканы и находки автопоиска сохраняются через <code className="mono">/api/models</code>.
+            Все ручные сканы и находки автопоиска синхронизируются через <code className="mono">/api/models</code>.
           </span>
         </div>
       </section>
@@ -363,6 +398,21 @@ export default function MethodologyAuditTab({
             </div>
           </div>
         )}
+      </section>
+
+      {/* TZ Improvements Advisory Block */}
+      <section className="memo-card">
+        <div className="kpi-lbl" style={{ marginBottom: 4 }}>Экспертная позиция системы</div>
+        <h3 style={{ marginBottom: 12 }}>Что я бы изменил в постановке задачи (ТЗ)</h3>
+        <div style={{ display: "grid", gap: 10 }}>
+          {TZ_IMPROVEMENTS.map((item) => (
+            <div key={item.num} className="crit-summary-row">
+              <span className="badge badge-live mono">{item.num}</span>
+              <strong style={{ fontSize: 13 }}>{item.title}</strong>
+              <span style={{ fontSize: 12.6, color: "var(--ink-secondary)", lineHeight: 1.5 }}>{item.detail}</span>
+            </div>
+          ))}
+        </div>
       </section>
     </div>
   );

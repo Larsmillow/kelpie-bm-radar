@@ -104,8 +104,8 @@ export function buildCompactBentoRoute(model: EvaluatedModel): CompactBentoStep[
   const checkStr = extractTargetCheck(model.revenueFormat, bp?.defaultArpuUsd);
   const stopText =
     model.teamFitLabel === "Соло"
-      ? "< 4 ответов с 50 касаний"
-      : "< 3 демо с 50 писем ЛПР";
+      ? "меньше 2 демо или 3 ответов с 50 касаний"
+      : "< 2 демо с 50 писем ЛПР";
 
   const mvpSentence = cleanClause(
     bp?.weeks1_3_mvp || `Узкое веб-ядро: ${model.name}`,
@@ -182,8 +182,8 @@ export function build90DayRoute(model: EvaluatedModel): RouteTimelineStep[] {
 
   const stopTarget =
     model.teamFitLabel === "Соло"
-      ? "< 4 ответов или 0 переходов в триал с 50 точечных касаний (переупаковываем оффер или режем тест без доплат)"
-      : "< 3 назначенных демо с 50 ЛПР (меняем сегмент/заход или закрываем гипотезу на 14-й день)";
+      ? "меньше 2 демо-звонков или 3 целевых ответов с 50 персонализированных касаний (переупаковываем оффер или закрываем тест без доплат)"
+      : "меньше 2 демо-звонков с 50 персонализированных касаний ЛПР (меняем сегмент/заход или закрываем гипотезу на 14-й день)";
 
   return [
     {

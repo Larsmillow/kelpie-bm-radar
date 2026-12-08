@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { BusinessModelCard, DiscoveryFunnelStats, StrategyConfig } from "@/types/radar";
+import type { StorageStatus } from "@/lib/serverStore";
 import {
   DEFAULT_STRATEGY,
   EvaluatedModel,
@@ -34,10 +35,13 @@ import RadarCapitalCanvas from "./RadarCapitalCanvas";
 import {
   AI_VERDICT_BADGE,
   HEURISTIC_DISCLAIMER,
+  buildRankReasonLine,
   formatConfidenceTier,
   formatValuationShort,
+  formatValuationWithYear,
   getConfidenceTierShort,
   getFalsificationTrigger,
+  getModelTier,
   localizeSector,
 } from "@/lib/formatters";
 import {
@@ -67,14 +71,6 @@ function trimClean(raw: string, maxLen: number): string {
   return `${base.replace(/[.,;:—–-\s(]+$/, "")}…`;
 }
 
-function shortSourceLabel(sourceTitle: string): string {
-  const s = (sourceTitle || "").trim();
-  if (s.startsWith("Wikipedia")) return "Wikipedia";
-  if (s.startsWith("Y Combinator")) return "Y Combinator";
-  if (s.startsWith("Официальн")) return "Офиц. страница";
-  return trimClean(s.split("—")[0] || s, 22);
-}
-
 function formatRevenueChip(m: EvaluatedModel): string {
   const check = extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd);
   const tagLabel =
@@ -90,6 +86,9 @@ function formatRevenueChip(m: EvaluatedModel): string {
 
 interface Props {
   initialModels: BusinessModelCard[];
+  initialStoredModels?: BusinessModelCard[];
+  initialFunnelStats?: DiscoveryFunnelStats;
+  initialStorageStatus?: StorageStatus | null;
 }
 
 type WalletTeam = "all" | "solo" | "sales";
@@ -105,8 +104,15 @@ const STORAGE_SHORTLIST = "kelpie_radar_shortlist_v1";
 const STORAGE_NOTES = "kelpie_radar_notes_v1";
 const STORAGE_REJECTIONS = "kelpie_radar_owner_rejections_v2";
 
-export default function VentureRadarWorkspace({ initialModels }: Props) {
-  const [customModels, setCustomModels] = useState<BusinessModelCard[]>([]);
+export default function VentureRadarWorkspace({
+  initialModels,
+  initialStoredModels,
+  initialFunnelStats,
+  initialStorageStatus,
+}: Props) {
+  const [customModels, setCustomModels] = useState<BusinessModelCard[]>(
+    () => initialStoredModels || []
+  );
 
   // Unified Wallet Control Bar Constraints
   const [budgetMaxUsd, setBudgetMaxUsd] = useState<number | null>(null);
@@ -133,19 +139,20 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
   const calcPopoverRef = React.useRef<HTMLDivElement | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState<"single" | "batch">("single");
-  const [funnelStats, setFunnelStats] = useState<DiscoveryFunnelStats>({
-    rawScanned: 148,
-    screened: initialModels.length,
-    passed: initialModels.filter((m) => m.passedAll).length,
-    rejected: initialModels.filter((m) => !m.passedAll).length,
-    updatedAt: "",
-    sourcesLabel: "YC Top Companies + HN Show HN",
-  });
-  const [storageStatus, setStorageStatus] = useState<{
-    configured: boolean;
-    provider: "upstash" | "vercel_kv" | "memory";
-    label: string;
-  } | null>(null);
+  const [funnelStats, setFunnelStats] = useState<DiscoveryFunnelStats>(
+    () =>
+      initialFunnelStats || {
+        rawScanned: 148,
+        screened: initialModels.length,
+        passed: initialModels.filter((m) => m.passedAll).length,
+        rejected: initialModels.filter((m) => !m.passedAll).length,
+        updatedAt: "",
+        sourcesLabel: "YC Top Companies + HN Show HN",
+      }
+  );
+  const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(
+    () => initialStorageStatus ?? null
+  );
   const [shortlist, setShortlist] = useState<string[]>([
     "bm-01-missed-call-sms-local",
     "bm-02-ecom-ai-helpdesk",
@@ -166,7 +173,17 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       const savedCustom = localStorage.getItem(STORAGE_CUSTOM);
       if (savedCustom) {
         localCustom = JSON.parse(savedCustom);
-        setCustomModels(localCustom);
+        setCustomModels((prev) => {
+          const combined = [...prev, ...localCustom];
+          const seen = new Set<string>();
+          const deduped: BusinessModelCard[] = [];
+          for (const c of combined) {
+            if (!c?.id || seen.has(c.id)) continue;
+            seen.add(c.id);
+            deduped.push(c);
+          }
+          return deduped;
+        });
       }
       const savedShort = localStorage.getItem(STORAGE_SHORTLIST);
       if (savedShort) setShortlist(JSON.parse(savedShort));
@@ -1316,8 +1333,11 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                                     )}
                                   </div>
                                   <div className="bento-flag-sub">
-                                    {localizeSector(m.sector)} ·{" "}
-                                    <span className="mono">{formatValuationShort(m.companyValuation)}</span>
+                                    {localizeSector(m.sector)} · К5:{" "}
+                                    <span className="mono">
+                                      {formatValuationWithYear(m.companyValuation) ||
+                                        formatValuationShort(m.companyValuation)}
+                                    </span>
                                   </div>
                                 </div>
                               </div>
@@ -1334,30 +1354,47 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                               </button>
                             </div>
 
+                            <div className="bento-rank-reason">
+                              {buildRankReasonLine(m)}
+                            </div>
+
                             <p className="bento-flag-desc">{m.name}</p>
 
-                            {/* 3 Context Chips from Spec: Выручка · Клиент · Рынок */}
+                            {/* 3 Context Chips from Spec: Выручка · Клиент · Рынок (unclipped) */}
                             <div className="bento-context-chips">
                               <span className="bento-ctx-chip">
                                 <strong>Выручка:</strong> {formatRevenueChip(m)}
                               </span>
                               <span className="bento-ctx-chip">
-                                <strong>Клиент:</strong> {trimClean(m.targetCustomer, 38)}
+                                <strong>Клиент:</strong> {m.targetCustomer}
                               </span>
                               <span className="bento-ctx-chip">
-                                <strong>Рынок:</strong> {trimClean(m.market, 32)}
+                                <strong>Рынок:</strong> {m.market}
                               </span>
                             </div>
 
                             {/* 4-Column Crisp Metric Strip + Transparency Popover */}
                             <div className="bento-metrics-wrap" ref={calcPopoverRef}>
                               <div className="bento-metrics-topbar">
-                                <span className="bento-sec-lbl">Оценка запуска за 90 дней</span>
+                                <span className="bento-sec-lbl">
+                                  К5: <strong className="mono">{formatValuationWithYear(m.companyValuation) || "—"}</strong>
+                                </span>
                                 <div className="bento-trust-links">
                                   <span className="bento-k-badge mono">
                                     К1–К5: 5/5 · мин. {getMinCriteriaConfidence(m)}% ·{" "}
                                     {getConfidenceTierShort(getMinCriteriaConfidence(m))}
                                   </span>
+                                  {m.companyUrl && (
+                                    <a
+                                      href={m.companyUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="bento-source-pill"
+                                      title={`Открыть сайт и тарифы ${m.exampleCompany}`}
+                                    >
+                                      Сайт и тарифы ↗
+                                    </a>
+                                  )}
                                   {m.sourceUrl && (
                                     <a
                                       href={m.sourceUrl}
@@ -1366,7 +1403,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                                       className="bento-source-pill"
                                       title={m.sourceTitle}
                                     >
-                                      {shortSourceLabel(m.sourceTitle)} ({m.sourceDate.slice(0, 4)}) ↗
+                                      Источник К5 ({m.sourceDate.slice(0, 4)}) ↗
                                     </a>
                                   )}
                                   <button
@@ -1383,7 +1420,20 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
                               <div className="bento-metrics-strip">
                                 <div className="bento-m-cell" title={HEURISTIC_DISCLAIMER}>
-                                  <span className="bento-m-val prob mono">{m.adjustedProbability90d}</span>
+                                  <div className="bento-m-val-row">
+                                    <span className="bento-m-val prob mono">{m.adjustedProbability90d}</span>
+                                    <span
+                                      className={`bento-tier-pill ${
+                                        m.adjustedProbability90d >= 78
+                                          ? "tier-a"
+                                          : m.adjustedProbability90d >= 68
+                                          ? "tier-b"
+                                          : "tier-c"
+                                      }`}
+                                    >
+                                      {getModelTier(m.adjustedProbability90d)}
+                                    </span>
+                                  </div>
                                   <span className="bento-m-lbl">Индекс 90 дн.</span>
                                 </div>
                                 <div className="bento-m-cell">
