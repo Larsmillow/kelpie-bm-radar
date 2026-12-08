@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { BusinessModelCard, StrategyConfig } from "@/types/radar";
+import { BusinessModelCard, DiscoveryFunnelStats, StrategyConfig } from "@/types/radar";
 import {
   DEFAULT_STRATEGY,
   EvaluatedModel,
@@ -31,7 +31,15 @@ import CompanyLogo from "./CompanyLogo";
 import VentureRadarLogo from "./VentureRadarLogo";
 import KaiAssistantWidget from "./KaiAssistantWidget";
 import RadarCapitalCanvas from "./RadarCapitalCanvas";
-import { formatValuationShort, localizeSector } from "@/lib/formatters";
+import {
+  AI_VERDICT_BADGE,
+  HEURISTIC_DISCLAIMER,
+  formatConfidenceTier,
+  formatValuationShort,
+  getConfidenceTierShort,
+  getFalsificationTrigger,
+  localizeSector,
+} from "@/lib/formatters";
 import {
   buildCompactBentoRoute,
   buildCompareDecisionMemo,
@@ -124,6 +132,20 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [calcPopoverOpen, setCalcPopoverOpen] = useState(false);
   const calcPopoverRef = React.useRef<HTMLDivElement | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerMode, setScannerMode] = useState<"single" | "batch">("single");
+  const [funnelStats, setFunnelStats] = useState<DiscoveryFunnelStats>({
+    rawScanned: 148,
+    screened: initialModels.length,
+    passed: initialModels.filter((m) => m.passedAll).length,
+    rejected: initialModels.filter((m) => !m.passedAll).length,
+    updatedAt: "",
+    sourcesLabel: "YC Top Companies + HN Show HN",
+  });
+  const [storageStatus, setStorageStatus] = useState<{
+    configured: boolean;
+    provider: "upstash" | "vercel_kv" | "memory";
+    label: string;
+  } | null>(null);
   const [shortlist, setShortlist] = useState<string[]>([
     "bm-01-missed-call-sms-local",
     "bm-02-ecom-ai-helpdesk",
@@ -139,9 +161,13 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [bannerMsg, setBannerMsg] = useState<string>("");
 
   useEffect(() => {
+    let localCustom: BusinessModelCard[] = [];
     try {
       const savedCustom = localStorage.getItem(STORAGE_CUSTOM);
-      if (savedCustom) setCustomModels(JSON.parse(savedCustom));
+      if (savedCustom) {
+        localCustom = JSON.parse(savedCustom);
+        setCustomModels(localCustom);
+      }
       const savedShort = localStorage.getItem(STORAGE_SHORTLIST);
       if (savedShort) setShortlist(JSON.parse(savedShort));
       const savedNotes = localStorage.getItem(STORAGE_NOTES);
@@ -151,6 +177,39 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     } catch {
       // ignore storage errors
     }
+
+    let mounted = true;
+    fetch("/api/models")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!mounted || !data) return;
+        const serverCustom = Array.isArray(data.customModels)
+          ? (data.customModels as BusinessModelCard[])
+          : [];
+        if (serverCustom.length > 0) {
+          setCustomModels((prev) => {
+            const combined = [...serverCustom, ...prev, ...localCustom];
+            const seen = new Set<string>();
+            const deduped: BusinessModelCard[] = [];
+            for (const c of combined) {
+              if (!c?.id || seen.has(c.id)) continue;
+              seen.add(c.id);
+              deduped.push(c);
+            }
+            try {
+              localStorage.setItem(STORAGE_CUSTOM, JSON.stringify(deduped));
+            } catch {}
+            return deduped;
+          });
+        }
+        if (data.funnelStats) setFunnelStats(data.funnelStats);
+        if (data.storage) setStorageStatus(data.storage);
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -559,16 +618,31 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     setOpenFilter(null);
   }
 
-  function handleAddScannedCards(cards: BusinessModelCard[], openFirst = true) {
-    setCustomModels((prev) => {
-      const next = [...cards, ...prev];
-      try {
-        localStorage.setItem(STORAGE_CUSTOM, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+  function openScanner(mode: "single" | "batch") {
+    setScannerMode(mode);
+    setScannerOpen(true);
+  }
+
+  function handleAddScannedCards(
+    cards: BusinessModelCard[],
+    openFirst = true,
+    nextFunnel?: DiscoveryFunnelStats | null
+  ) {
+    if (nextFunnel) {
+      setFunnelStats(nextFunnel);
+    }
     if (cards.length > 0) {
+      setCustomModels((prev) => {
+        const incomingIds = new Set(cards.map((c) => c.id));
+        const next = [...cards, ...prev.filter((c) => !incomingIds.has(c.id))];
+        try {
+          localStorage.setItem(STORAGE_CUSTOM, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
       const first = cards[0];
+      const passedNew = cards.filter((c) => c.passedAll).length;
+      const rejectedNew = cards.length - passedNew;
       setActiveTab(first.passedAll ? "passed" : "rejected");
       if (openFirst) setSelectedId(first.id);
       setBannerMsg(
@@ -576,7 +650,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
           ? `Добавлена карточка «${first.exampleCompany}»: ${
               first.passedAll ? "прошла 5/5 критериев" : `отсеяна (${first.rejectedCodes.join(", ")})`
             }.`
-          : `Авто-поиск завершён: добавлено моделей — ${cards.length}.`
+          : `Авто-поиск YC + Show HN завершён: разобрано ${cards.length} (допущено ${passedNew}, отсеяно ${rejectedNew}).`
       );
     }
   }
@@ -733,7 +807,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
           </button>
 
           <div className="header-actions">
-            <button type="button" className="btn btn-primary hide-mobile" onClick={() => setScannerOpen(true)}>
+            <button type="button" className="btn btn-primary hide-mobile" onClick={() => openScanner("single")}>
               <IconPlus size={14} /> <span>Сканировать</span>
             </button>
             <button
@@ -1281,7 +1355,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                                 <span className="bento-sec-lbl">Оценка запуска за 90 дней</span>
                                 <div className="bento-trust-links">
                                   <span className="bento-k-badge mono">
-                                    К1–К5: 5/5 · мин. увер. {getMinCriteriaConfidence(m)}%
+                                    К1–К5: 5/5 · мин. {getMinCriteriaConfidence(m)}% ·{" "}
+                                    {getConfidenceTierShort(getMinCriteriaConfidence(m))}
                                   </span>
                                   {m.sourceUrl && (
                                     <a
@@ -1307,7 +1382,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                               </div>
 
                               <div className="bento-metrics-strip">
-                                <div className="bento-m-cell">
+                                <div className="bento-m-cell" title={HEURISTIC_DISCLAIMER}>
                                   <span className="bento-m-val prob mono">{m.adjustedProbability90d}</span>
                                   <span className="bento-m-lbl">Индекс 90 дн.</span>
                                 </div>
@@ -1348,17 +1423,26 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
                                   <div className="calc-pop-section">
                                     <div className="calc-pop-lbl">
-                                      Индекс {m.adjustedProbability90d}/100 · критерии К1–К5 (уверенность <strong className="mono">{m.averageConfidence}%</strong>)
+                                      Индекс {m.adjustedProbability90d}/100 · критерии К1–К5 (ср. уверенность{" "}
+                                      <strong className="mono">{m.averageConfidence}%</strong> —{" "}
+                                      {formatConfidenceTier(m.averageConfidence)})
                                     </div>
                                     <div className="calc-pop-chips mono">
-                                      <span>К1 Легально: {m.criteria.c1_legal_online.confidence}%</span>
-                                      <span>К2 Рекуррент: {m.criteria.c2_recurring.confidence}%</span>
-                                      <span>К3 Без чужих денег: {m.criteria.c3_no_custody_credit_ins.confidence}%</span>
-                                      <span>К4 Без трейдинга/гос: {m.criteria.c4_no_trading_gov.confidence}%</span>
-                                      <span>К5 Эталон $300M+: {m.criteria.c5_proven_300m.confidence}%</span>
+                                      <span>К1 Легально: {m.criteria.c1_legal_online.confidence}% ({getConfidenceTierShort(m.criteria.c1_legal_online.confidence)})</span>
+                                      <span>К2 Рекуррент: {m.criteria.c2_recurring.confidence}% ({getConfidenceTierShort(m.criteria.c2_recurring.confidence)})</span>
+                                      <span>К3 Без чужих денег: {m.criteria.c3_no_custody_credit_ins.confidence}% ({getConfidenceTierShort(m.criteria.c3_no_custody_credit_ins.confidence)})</span>
+                                      <span>К4 Без трейдинга/гос: {m.criteria.c4_no_trading_gov.confidence}% ({getConfidenceTierShort(m.criteria.c4_no_trading_gov.confidence)})</span>
+                                      <span>К5 Эталон $300M+: {m.criteria.c5_proven_300m.confidence}% · {formatConfidenceTier(m.criteria.c5_proven_300m.confidence)}</span>
                                     </div>
                                     <div className="calc-pop-note mono">
                                       Факторы индекса: MVP {m.scoreBreakdown.mvpSpeed}/25 · Оплата {m.scoreBreakdown.timeToFirstDollar}/25 · Канал {m.scoreBreakdown.acquisitionEase}/20 · Барьер {m.scoreBreakdown.lowComplianceFriction}/15 · Окно {m.scoreBreakdown.entryWindow}/15
+                                    </div>
+                                  </div>
+
+                                  <div className="calc-pop-section">
+                                    <div className="calc-pop-lbl">Что изменит оценку</div>
+                                    <div className="calc-pop-note" style={{ color: "var(--ink)" }}>
+                                      {getFalsificationTrigger(m)}
                                     </div>
                                   </div>
 
@@ -1396,6 +1480,9 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                                         </a>
                                       )}
                                     </div>
+                                    <div className="calc-pop-disclaimer">
+                                      {HEURISTIC_DISCLAIMER}
+                                    </div>
                                   </div>
                                 </div>
                               )}
@@ -1416,13 +1503,18 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                               </div>
                             </div>
 
-                            {/* Full Unclipped Bronze-on-Parchment Risk */}
+                            {/* Full Unclipped Bronze-on-Parchment Risk + Falsification Trigger */}
                             <div className="bento-full-risk">
                               <IconAlert size={15} />
                               <div>
                                 <span className="bento-risk-title">Главный риск:</span>{" "}
                                 <span>{m.failurePoint}</span>
                               </div>
+                            </div>
+
+                            <div className="bento-falsification-box">
+                              <span className="bento-fals-title">Что изменит оценку:</span>{" "}
+                              <span>{getFalsificationTrigger(m)}</span>
                             </div>
 
                             <div className="bento-flag-actions">
@@ -1547,6 +1639,22 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
             {/* 3D. VIEW: РЕЕСТР (Detoxed 4-Column Formal Table) */}
             {passedView === "registry" && (
               <>
+                <div className="funnel-strip-bar no-print" style={{ marginBottom: 12 }}>
+                  <span className="funnel-strip-metrics mono">
+                    Поток источников: <strong>{funnelStats.rawScanned}</strong> → Глубокий разбор:{" "}
+                    <strong>{Math.max(funnelStats.screened, allModels.length)}</strong> → Допущено (К1–К5):{" "}
+                    <strong className="funnel-pass">{passedRanked.length}</strong> · Отсеяно:{" "}
+                    <strong className="funnel-fail">{rejectedList.length}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-accent"
+                    onClick={() => openScanner("batch")}
+                  >
+                    Авто-поиск (YC + Show HN)
+                  </button>
+                </div>
+
                 <div className="registry-toolbar no-print">
                   <div className="search-box">
                     <IconSearch size={15} />
@@ -1632,8 +1740,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
                         <div className="deal-col-crit hide-mobile">
                           <span className="badge badge-pass mono">5/5</span>
-                          <span className="mono" style={{ fontSize: 11.8, color: "var(--ink-secondary)" }}>
-                            мин. {minConf}%
+                          <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-secondary)" }}>
+                            {minConf}% · {getConfidenceTierShort(minConf)}
                           </span>
                         </div>
 
@@ -1817,8 +1925,11 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/images/kai-avatar.jpg?v=3" alt="Кай" className="kai-head-avatar" />
                     <div>
-                      <div className="kpi-lbl" style={{ color: "#93C5FD" }}>
-                        Вердикт Кая · Выбор 1 финалиста
+                      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                        <div className="kpi-lbl" style={{ color: "#93C5FD" }}>
+                          Вердикт Кая · Выбор 1 финалиста
+                        </div>
+                        <span className="ai-disclaimer-badge dark">{AI_VERDICT_BADGE}</span>
                       </div>
                       <h3 style={{ color: "#FFFFFF", fontSize: 19, marginTop: 2 }}>
                         {decisionMemo.headline}
@@ -2036,7 +2147,19 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         {/* ============================================================
             TAB 4: SYSTEM, TELEGRAM BRIEFING & METHODOLOGY
            ============================================================ */}
-        {activeTab === "audit" && <MethodologyAuditTab passedModels={passedRanked} />}
+        {activeTab === "audit" && (
+          <MethodologyAuditTab
+            passedModels={passedRanked}
+            funnelStats={{
+              ...funnelStats,
+              screened: Math.max(funnelStats.screened, allModels.length),
+              passed: passedRanked.length,
+              rejected: rejectedList.length,
+            }}
+            storageStatus={storageStatus}
+            onOpenAutoDiscovery={() => openScanner("batch")}
+          />
+        )}
 
         {/* Background listener so Dossier "Спросить Кая" works when not in Top-3 view */}
         {!(activeTab === "passed" && passedView === "top3" && focusedTopModel) && (
@@ -2075,8 +2198,15 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       {/* LIVE SCANNER MODAL */}
       <LiveScannerModal
         open={scannerOpen}
+        initialMode={scannerMode}
         onClose={() => setScannerOpen(false)}
         existingCompanyNames={allModels.map((m) => m.exampleCompany)}
+        funnelStats={{
+          ...funnelStats,
+          screened: Math.max(funnelStats.screened, allModels.length),
+          passed: passedRanked.length,
+          rejected: rejectedList.length,
+        }}
         onAddCards={handleAddScannedCards}
       />
 
@@ -2103,7 +2233,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         <button
           type="button"
           className="mob-nav-btn scan-cta"
-          onClick={() => setScannerOpen(true)}
+          onClick={() => openScanner("single")}
         >
           <IconPlus size={18} />
           <span>Скан</span>

@@ -6,6 +6,7 @@ import modelsData from "@/data/models.json";
 import { BusinessModelCard } from "@/types/radar";
 import { DEFAULT_STRATEGY, EvaluatedModel, evaluatePortfolio } from "@/lib/scoring";
 import { formatValuationShort, localizeSector } from "@/lib/formatters";
+import { getMergedModelsSnapshot, getRecentDigestModelIds } from "@/lib/serverStore";
 
 export interface OgFontEntry {
   name: string;
@@ -53,8 +54,10 @@ export function getOgFonts(): OgFontEntry[] {
   return cachedFonts;
 }
 
-export function getDigestPortfolio() {
-  const rawModels = modelsData as unknown as BusinessModelCard[];
+function computeDigestPortfolioFromList(
+  rawModels: BusinessModelCard[],
+  recentSentIds: string[] = []
+) {
   const { passedRanked, rejectedList } = evaluatePortfolio(rawModels, {
     ...DEFAULT_STRATEGY,
     sortDirection: "strong_to_weak",
@@ -64,15 +67,36 @@ export function getDigestPortfolio() {
     (m) => m.adjustedProbability90d >= 65 && m.valuationOrderUsdM >= 700
   );
 
+  const recentSet = new Set(recentSentIds);
+  const unrepeated = passedRanked.filter((m) => !recentSet.has(m.id));
+  const repeated = passedRanked.filter((m) => recentSet.has(m.id));
+  const rotatedPool = [...unrepeated, ...repeated];
+
+  const leader = rotatedPool[0] || passedRanked[0] || null;
+  const top3 = rotatedPool.slice(0, 3);
+
   return {
     totalModels: rawModels.length,
     passedRanked,
     rejectedList,
     top10: passedRanked.slice(0, 10),
-    top3: passedRanked.slice(0, 3),
-    leader: passedRanked[0] || null,
+    top3,
+    leader,
     strikeZoneCount: strikeZoneModels.length,
   };
+}
+
+export function getDigestPortfolio(recentSentIds: string[] = []) {
+  const rawModels = modelsData as unknown as BusinessModelCard[];
+  return computeDigestPortfolioFromList(rawModels, recentSentIds);
+}
+
+export async function getDigestPortfolioAsync(recentSentIds?: string[]) {
+  const [{ allModels }, historyIds] = await Promise.all([
+    getMergedModelsSnapshot(),
+    recentSentIds ? Promise.resolve(recentSentIds) : getRecentDigestModelIds(),
+  ]);
+  return computeDigestPortfolioFromList(allModels, historyIds);
 }
 
 export function formatMoscowDateRu(date = new Date()): string {
@@ -564,8 +588,8 @@ function renderSplitCardElement({
   );
 }
 
-export function createDigestCardResponse(): ImageResponse {
-  const portfolio = getDigestPortfolio();
+export async function createDigestCardResponse(): Promise<ImageResponse> {
+  const portfolio = await getDigestPortfolioAsync();
   const leader = portfolio.leader;
   if (!leader) {
     throw new Error("No passed models available to render digest card");
@@ -588,8 +612,8 @@ export function createDigestCardResponse(): ImageResponse {
   );
 }
 
-export function createLeadCardResponse(modelIdOrRank?: string | null): ImageResponse {
-  const portfolio = getDigestPortfolio();
+export async function createLeadCardResponse(modelIdOrRank?: string | null): Promise<ImageResponse> {
+  const portfolio = await getDigestPortfolioAsync();
   let model: EvaluatedModel | undefined;
 
   if (modelIdOrRank) {
@@ -620,13 +644,13 @@ export function createLeadCardResponse(modelIdOrRank?: string | null): ImageResp
 }
 
 export async function renderDigestCardBuffer(): Promise<Buffer> {
-  const res = createDigestCardResponse();
+  const res = await createDigestCardResponse();
   const ab = await res.arrayBuffer();
   return Buffer.from(ab);
 }
 
 export async function renderLeadCardBuffer(modelId: string): Promise<Buffer> {
-  const res = createLeadCardResponse(modelId);
+  const res = await createLeadCardResponse(modelId);
   const ab = await res.arrayBuffer();
   return Buffer.from(ab);
 }

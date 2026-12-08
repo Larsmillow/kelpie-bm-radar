@@ -71,7 +71,7 @@ function buildKaiPrompt(snap?: RadarSnapshot): string {
 - ${activeLine}
 
 ТОП МОДЕЛЕЙ В РЕЙТИНГЕ:
-${topLines || "Podium (90%, ~25 дн., ~$250), Gorgias (89%, ~26 дн., ~$250), Squire (88%, ~27 дн., ~$250)."}
+${topLines || "Podium (82/100, 27–39 дн., ~$1100), Calendly (79/100, 24–36 дн., ~$900), Gorgias (76/100, 29–41 дн., ~$700)."}
 
 ПРИМЕРЫ ОТСЕВА:
 ${rejLines || "Deel [К3, К1]: кастодиальный транзит зарплат. TradingView [К4]: аналитика для трейдеров. Robinhood [К1, К3, К4]: брокерская лицензия."}`;

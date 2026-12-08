@@ -17,7 +17,14 @@ import {
   IconX,
 } from "./Icons";
 import CompanyLogo from "./CompanyLogo";
-import { localizeSector } from "@/lib/formatters";
+import {
+  formatConfidenceTier,
+  getConfidenceTierShort,
+  getConfidenceTone,
+  getFalsificationTrigger,
+  HEURISTIC_DISCLAIMER,
+  localizeSector,
+} from "@/lib/formatters";
 import {
   build90DayRoute,
   buildDevilsAdvocateFlags,
@@ -602,11 +609,19 @@ export default function ModelDossierDrawer({
 
               {/* 5 CRITERIA */}
               <div>
-                <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>
-                  Проверка 5 критериев К1–К5 (ср. уверенность {model.averageConfidence}%)
+                <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  <span>
+                    Проверка 5 критериев К1–К5 (ср. уверенность {model.averageConfidence}% ·{" "}
+                    {formatConfidenceTier(model.averageConfidence)})
+                  </span>
                 </h3>
                 {CRITERIA_LABELS.map((item) => {
                   const c = model.criteria[item.key];
+                  const tierLabel =
+                    item.key === "c5_proven_300m"
+                      ? formatConfidenceTier(c.confidence)
+                      : getConfidenceTierShort(c.confidence);
+                  const tone = getConfidenceTone(c.confidence);
                   return (
                     <div key={item.key} className="crit-audit-row">
                       <span className={`badge ${c.passed ? "badge-pass" : "badge-fail"}`} style={{ justifyContent: "center" }}>
@@ -620,13 +635,30 @@ export default function ModelDossierDrawer({
                         <div className="mono" style={{ fontSize: 11.5, fontWeight: 600, color: c.passed ? "var(--pass)" : "var(--fail)" }}>
                           {c.passed ? "ПРОЙДЕН" : "ОТСЕВ"}
                         </div>
-                        <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 2 }}>
-                          {c.confidence}%
+                        <div
+                          className="mono"
+                          style={{
+                            fontSize: 11,
+                            color: tone === "pass" ? "var(--pass)" : tone === "warn" ? "var(--warn)" : "var(--fail)",
+                            marginTop: 2,
+                          }}
+                        >
+                          {c.confidence}% · {tierLabel}
                         </div>
                       </div>
                     </div>
                   );
                 })}
+              </div>
+
+              {/* FALSIFICATION TRIGGER */}
+              <div className="info-panel" style={{ borderLeft: "3px solid var(--accent)" }}>
+                <div className="info-panel-lbl" style={{ color: "var(--accent)", marginBottom: 4 }}>
+                  Что изменит оценку (условие пересмотра вердикта)
+                </div>
+                <div style={{ fontSize: 12.8, color: "var(--ink)", lineHeight: 1.5 }}>
+                  {getFalsificationTrigger(model)}
+                </div>
               </div>
 
               {/* LIVE PAIN SIGNALS */}
@@ -724,6 +756,9 @@ export default function ModelDossierDrawer({
                   <div className="mono" style={{ fontSize: 11.8, color: "var(--ink-muted)" }}>
                     Бюджет: стек ${model.budgetBreakdown.baseStack} + прототип ${model.budgetBreakdown.prototypeApi} + лиды $
                     {model.budgetBreakdown.acquisition} + комплаенс/сейлз ${model.budgetBreakdown.complianceSales} = ~${model.minBudgetUsd}
+                  </div>
+                  <div style={{ fontSize: 11.8, color: "var(--ink-muted)", lineHeight: 1.45, paddingTop: 4, borderTop: "1px dashed var(--border)" }}>
+                    {HEURISTIC_DISCLAIMER}
                   </div>
                 </div>
               </div>

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { discoverBatchFromWeb } from "@/lib/liveEngine";
 import { checkAdminTokenIfConfigured, consumeRateLimit, getRequestClientIp } from "@/lib/rate-limit";
+import {
+  getMergedModelsSnapshot,
+  recordDiscoveryRun,
+  saveStoredModels,
+} from "@/lib/serverStore";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -21,12 +26,31 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const sector = String(body?.sector || "b2b_saas");
-    const excludeNames = Array.isArray(body?.excludeNames)
+    const clientExcludes = Array.isArray(body?.excludeNames)
       ? body.excludeNames.map((x: unknown) => String(x))
       : [];
 
+    const snapshot = await getMergedModelsSnapshot();
+    const serverNames = snapshot.allModels.map((m) => m.exampleCompany);
+    const excludeNames = Array.from(new Set([...serverNames, ...clientExcludes]));
+
     const result = await discoverBatchFromWeb(sector, excludeNames);
-    return NextResponse.json(result);
+    if (result.cards.length > 0) {
+      await saveStoredModels(result.cards);
+    }
+    const funnelStats = await recordDiscoveryRun({
+      rawScannedDelta: result.rawBatchScanned,
+      sourcesLabel: "YC Top Companies + HN Show HN",
+    });
+
+    return NextResponse.json({
+      ...result,
+      rawScanned: funnelStats.rawScanned,
+      screened: funnelStats.screened,
+      passed: funnelStats.passed,
+      rejected: funnelStats.rejected,
+      funnelStats,
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Ошибка пакетного поиска моделей";
     return NextResponse.json({ error: msg }, { status: 500 });

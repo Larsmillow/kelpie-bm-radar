@@ -1,10 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { DiscoveryFunnelStats } from "@/types/radar";
+import { AI_VERDICT_BADGE, HEURISTIC_DISCLAIMER } from "@/lib/formatters";
 import { EvaluatedModel } from "@/lib/scoring";
+
+interface StorageStatusInfo {
+  configured: boolean;
+  provider: "upstash" | "vercel_kv" | "memory";
+  label: string;
+}
 
 interface Props {
   passedModels: EvaluatedModel[];
+  funnelStats: DiscoveryFunnelStats;
+  storageStatus?: StorageStatusInfo | null;
+  onOpenAutoDiscovery?: () => void;
 }
 
 interface DigestStatus {
@@ -18,6 +29,8 @@ interface DigestStatus {
   captionRawLength: number;
   captionParsedLength: number;
   cooldownRemainingSec: number;
+  storage?: StorageStatusInfo;
+  recentSentCount?: number;
   leader: {
     id: string;
     company: string;
@@ -30,23 +43,23 @@ interface DigestStatus {
 const PIPELINE_STEPS = [
   {
     step: "01",
-    title: "Сбор из открытых реестров",
-    desc: "Индекс Y Combinator (5 000+ компаний), деловая пресса и тарифы на сайтах. Рынки СНГ отсекаются на входе.",
+    title: "Поток YC + Hacker News",
+    desc: "Живой сбор кандидатов из открытого каталога Y Combinator и ленты Show HN / Launch HN + Wikipedia API. Рынки СНГ отсекаются на входе.",
   },
   {
     step: "02",
     title: "Стоп-фильтр К1–К5",
-    desc: "Отсев лицензий, кастодиалки, кредитов, страховок, трейдинга, госсектора и моделей без эталона от $300 млн.",
+    desc: "Отсев лицензий, кастодиалки, кредитов, страховок, трейдинга, госсектора и моделей без публично подтверждённого масштаба $300M+.",
   },
   {
     step: "03",
-    title: "Индекс первых 90 дней",
-    desc: "Отдельная оценка скорости сборки, срока до первой оплаты, минимального бюджета и простоты первых продаж.",
+    title: "Сравнительный индекс 90 дн.",
+    desc: "Эвристическая оценка сложности MVP, цикла сделки, ориентировочного бюджета теста и условия пересмотра вердикта.",
   },
   {
     step: "04",
-    title: "Пакет быстрого теста",
-    desc: "Для каждой модели — узкий клин против гиганта, готовый посадочный HTML-лист, письма и разбор рисков.",
+    title: "Синхронизация и дайджест",
+    desc: "Новые модели сохраняются в общем серверном хранилище (KV + фолбэк в памяти) и участвуют в ротации утреннего Telegram-брифинга.",
   },
 ];
 
@@ -55,11 +68,16 @@ const CRITERIA_SUMMARY = [
   { code: "К2", rule: "Повторяющаяся выручка", detail: "Подписка, оплата за объём или регулярная комиссия с операций вместо разовых продаж." },
   { code: "К3", rule: "Без чужих денег и риска", detail: "Не принимаем кредитный или страховой риск и не храним клиентские средства на своём счёте." },
   { code: "К4", rule: "Не трейдинг и не госсектор", detail: "Исключены биржи, брокеры, ставки и сервисы с длинными государственными тендерами." },
-  { code: "К5", rule: "Доказанный масштаб $300M+", detail: "На глобальном рынке уже есть компания с такой моделью стоимостью порядка $300 млн и выше." },
+  { code: "К5", rule: "Доказанный масштаб $300M+", detail: "Проверка оценки/ARR по Wikipedia Search/Summary API, YC Top Companies и открытой отчётности." },
 ];
 
-export default function MethodologyAuditTab({ passedModels }: Props) {
-  const [showLimits, setShowLimits] = useState(false);
+export default function MethodologyAuditTab({
+  passedModels,
+  funnelStats,
+  storageStatus,
+  onOpenAutoDiscovery,
+}: Props) {
+  const [showLimits, setShowLimits] = useState(true);
 
   // Telegram Briefing panel state
   const [digestStatus, setDigestStatus] = useState<DigestStatus | null>(null);
@@ -127,8 +145,50 @@ export default function MethodologyAuditTab({ passedModels }: Props) {
     }
   }
 
+  const effectiveStorage = storageStatus || digestStatus?.storage || null;
+
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      {/* Live Discovery Funnel + Server KV Persistence Bar */}
+      <section className="memo-card">
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <div>
+            <div className="kpi-lbl" style={{ marginBottom: 4 }}>Живая воронка автопоиска и облачная БД</div>
+            <h3 style={{ marginBottom: 2 }}>От сырого потока YC / Hacker News до финального допуска</h3>
+          </div>
+          {onOpenAutoDiscovery && (
+            <button
+              type="button"
+              className="btn btn-cobalt btn-sm"
+              onClick={onOpenAutoDiscovery}
+            >
+              Запустить авто-поиск (YC + Show HN) →
+            </button>
+          )}
+        </div>
+
+        <div className="funnel-strip-bar" style={{ marginBottom: 12 }}>
+          <span className="funnel-strip-metrics mono">
+            Поток источников: <strong>{funnelStats.rawScanned}</strong> → Глубокий разбор:{" "}
+            <strong>{funnelStats.screened}</strong> → Допущено (К1–К5):{" "}
+            <strong className="funnel-pass">{funnelStats.passed}</strong> · Отсеяно:{" "}
+            <strong className="funnel-fail">{funnelStats.rejected}</strong>
+          </span>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, fontSize: 12.4, color: "var(--ink-secondary)" }}>
+          <span className={`tg-status-pill ${effectiveStorage?.configured ? "connected" : "pending"}`}>
+            <span className="tg-status-dot" />
+            {effectiveStorage
+              ? effectiveStorage.label
+              : "Проверка подключения серверного хранилища..."}
+          </span>
+          <span>
+            Все ручные сканы и находки автопоиска сохраняются через <code className="mono">/api/models</code>.
+          </span>
+        </div>
+      </section>
+
       {/* Morning Telegram Briefing (09:00 MSK) */}
       <section className="memo-card">
         <div className="tg-digest-grid">
@@ -149,7 +209,7 @@ export default function MethodologyAuditTab({ passedModels }: Props) {
 
             <h3 style={{ marginBottom: 6 }}>Утренняя сводка Топ-10 для собственника</h3>
             <p style={{ fontSize: 13.2, color: "var(--ink-secondary)", lineHeight: 1.55, marginBottom: 14 }}>
-              Ежедневно в <strong className="mono">09:00 МСК</strong> в канал уходит PNG-карточка фаворита дня со сжатым списком Топ-10 и кнопками быстрого перехода, а следом — 3 тихие карточки лидеров с первым шагом запуска за 90 дней.
+              Ежедневно в <strong className="mono">09:00 МСК</strong> в канал уходит PNG-карточка фаворита дня со сжатым списком Топ-10 (с учётом новых моделей из серверной БД и ротацией без повторов два дня подряд), а следом — 3 тихие карточки лидеров.
             </p>
 
             <div className="tg-controls-row">
@@ -191,6 +251,12 @@ export default function MethodologyAuditTab({ passedModels }: Props) {
                 <span>Топ-10 · В зоне удара: {digestStatus.strikeZoneCount}</span>
                 <span>·</span>
                 <span>Подпись: {digestStatus.captionParsedLength} / 1024 симв.</span>
+                {typeof digestStatus.recentSentCount === "number" && (
+                  <>
+                    <span>·</span>
+                    <span>В истории ротации: {digestStatus.recentSentCount}</span>
+                  </>
+                )}
               </div>
             )}
 
@@ -246,13 +312,14 @@ export default function MethodologyAuditTab({ passedModels }: Props) {
         </div>
       </section>
 
-      {/* Boundaries & Roadmap (No Decorative Mock Sliders) */}
+      {/* Honest Limitations & Boundaries */}
       <section className="memo-card">
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
-            <div className="kpi-lbl" style={{ marginBottom: 4 }}>Границы точности и ограничения</div>
+            <div className="kpi-lbl" style={{ marginBottom: 4 }}>Честные ограничения системы и методологии</div>
             <div style={{ fontSize: 13.2, color: "var(--ink-secondary)" }}>
-              В расчёте участвуют <strong className="mono" style={{ color: "var(--ink)" }}>{passedModels.length}</strong> прошедших моделей (результаты новых сканов сохраняются локально в браузере).
+              В расчёте участвуют <strong className="mono" style={{ color: "var(--ink)" }}>{passedModels.length}</strong> допущенных моделей из{" "}
+              <strong className="mono" style={{ color: "var(--ink)" }}>{funnelStats.screened}</strong> разобранных.
             </div>
           </div>
           <button
@@ -260,31 +327,42 @@ export default function MethodologyAuditTab({ passedModels }: Props) {
             className="btn btn-sm"
             onClick={() => setShowLimits((v) => !v)}
           >
-            {showLimits ? "Скрыть технические ограничения" : "Показать границы точности и план развития"}
+            {showLimits ? "Скрыть ограничения" : "Показать честные ограничения"}
           </button>
         </div>
 
-          {showLimits && (
-            <div className="memo-grid" style={{ marginTop: 14 }}>
-              <div className="info-panel">
-                <div className="info-panel-lbl">Границы точности</div>
-                <ul style={{ paddingLeft: 16, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 6 }}>
-                  <li>Закрытые базы оценок (PitchBook, Crunchbase Pro) не опрашиваются напрямую — по непубличным компаниям вне YC данные о раундах могут отставать.</li>
-                  <li>Часть корпоративных сайтов блокирует автоматическое чтение страницы тарифов — в таком случае анализ опирается на прессу и описание.</li>
-                  <li>Локальные нормы отдельных штатов перед запуском проверяются юристом под выбранную страну.</li>
-                  <li>Новые ручные сканы и заметки сохраняются локально в браузере без обязательной авторизации.</li>
-                </ul>
-              </div>
-              <div className="info-panel">
-                <div className="info-panel-lbl">Следующие шаги развития</div>
-                <ul style={{ paddingLeft: 16, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 6 }}>
-                  <li>Мониторинг негативных отзывов у лидеров (G2, Trustpilot) для точного выбора первой функции продукта.</li>
-                  <li>Оценка живой динамики трафика, найма и рекламной активности конкурентов.</li>
-                  <li>Персональные фильтры утреннего Telegram-брифинга по порогу бюджета и региону.</li>
-                </ul>
-              </div>
+        {showLimits && (
+          <div className="memo-grid" style={{ marginTop: 14 }}>
+            <div className="info-panel">
+              <div className="info-panel-lbl">Эвристика скоринга и AI-анализ</div>
+              <ul style={{ paddingLeft: 16, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 7, lineHeight: 1.5 }}>
+                <li>
+                  <strong style={{ color: "var(--ink)" }}>Сравнительная эвристика:</strong> {HEURISTIC_DISCLAIMER}
+                </li>
+                <li>
+                  <strong style={{ color: "var(--ink)" }}>{AI_VERDICT_BADGE}:</strong> выводы Кая и вердикт в таблице сравнения синтезируются поверх данных карточки — это рабочий ориентир, а не инвестиционная гарантия.
+                </li>
+                <li>
+                  <strong style={{ color: "var(--ink)" }}>Строгая проверка К5 ($300M+):</strong> если Wikipedia API и YC не подтверждают масштаб цифрами выручки или оценки, К5 принудительно получает уровень «Низкая (&lt;70%)» без выдумывания раундов.
+                </li>
+              </ul>
             </div>
-          )}
+            <div className="info-panel">
+              <div className="info-panel-lbl">Инфраструктура и внешние источники</div>
+              <ul style={{ paddingLeft: 16, fontSize: 12.5, color: "var(--ink-secondary)", display: "grid", gap: 7, lineHeight: 1.5 }}>
+                <li>
+                  <strong style={{ color: "var(--ink)" }}>Облачная БД (KV / Redis):</strong> при наличии переменных <code className="mono">UPSTASH_REDIS_REST_*</code> или <code className="mono">KV_REST_API_*</code> новые модели, воронка и история Telegram общие для всех устройств; без них используется серверный in-memory кэш + <code className="mono">localStorage</code> (сбросится при холодном рестарте serverless-контейнера).
+                </li>
+                <li>
+                  <strong style={{ color: "var(--ink)" }}>Защита закрытых сайтов (Cloudflare):</strong> часть компаний блокирует прямое чтение страницы тарифов роботом (HTTP 403/Challenge) — тогда сканер переключается на Wikipedia Search/Summary API, YC и HN Algolia.
+                </li>
+                <li>
+                  <strong style={{ color: "var(--ink)" }}>Юридическая сверка:</strong> локальные правила SMS (A2P 10DLC), налогов и приёма платежей перед запуском проверяются под выбранную юрисдикцию собственника.
+                </li>
+              </ul>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

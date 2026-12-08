@@ -2,10 +2,11 @@ import { EvaluatedModel } from "@/lib/scoring";
 import { localizeSector } from "@/lib/formatters";
 import {
   formatMoscowDateRu,
-  getDigestPortfolio,
+  getDigestPortfolioAsync,
   renderDigestCardBuffer,
   renderLeadCardBuffer,
 } from "@/lib/og-cards";
+import { getRecentDigestModelIds, recordDigestSentIds } from "@/lib/serverStore";
 
 export const TELEGRAM_CAPTION_LIMIT = 1024;
 
@@ -199,7 +200,8 @@ export async function buildDailyDigestPayloads(options: {
   withTop3: boolean;
 }): Promise<Array<TelegramPostPayload & { buffer: Buffer }>> {
   const { appUrl, withTop3 } = options;
-  const portfolio = getDigestPortfolio();
+  const recentIds = await getRecentDigestModelIds();
+  const portfolio = await getDigestPortfolioAsync(recentIds);
   const leader = portfolio.leader;
   if (!leader) {
     throw new Error("В радаре нет прошедших отбор моделей для формирования брифинга.");
@@ -360,6 +362,12 @@ export async function dispatchDailyDigest(options: {
       caption: post.caption,
       disableNotification: post.disableNotification,
     });
+  }
+
+  // Record sent model IDs so tomorrow's digest doesn't spotlight the same company twice in a row
+  const sentModelIds = results.map((r) => r.modelId || "").filter(Boolean);
+  if (sentModelIds.length > 0) {
+    await recordDigestSentIds(sentModelIds);
   }
 
   return {

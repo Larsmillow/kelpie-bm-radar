@@ -1,15 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
-import { BusinessModelCard } from "@/types/radar";
+import React, { useEffect, useState } from "react";
+import { BusinessModelCard, DiscoveryFunnelStats } from "@/types/radar";
 import { IconSearch } from "./Icons";
 import VentureRadarLogo from "./VentureRadarLogo";
 
 interface Props {
   open: boolean;
+  initialMode?: "single" | "batch";
   onClose: () => void;
   existingCompanyNames: string[];
-  onAddCards: (cards: BusinessModelCard[], openFirst?: boolean) => void;
+  funnelStats?: DiscoveryFunnelStats | null;
+  onAddCards: (
+    cards: BusinessModelCard[],
+    openFirst?: boolean,
+    nextFunnel?: DiscoveryFunnelStats | null
+  ) => void;
 }
 
 const PRESET_EXAMPLES = [
@@ -22,16 +28,25 @@ const PRESET_EXAMPLES = [
 
 export default function LiveScannerModal({
   open,
+  initialMode = "single",
   onClose,
   existingCompanyNames,
+  funnelStats,
   onAddCards,
 }: Props) {
-  const [mode, setMode] = useState<"single" | "batch">("single");
+  const [mode, setMode] = useState<"single" | "batch">(initialMode);
   const [query, setQuery] = useState("");
   const [sector, setSector] = useState("b2b_saas");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [logs, setLogs] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setError("");
+    }
+  }, [open, initialMode]);
 
   if (!open) return null;
 
@@ -43,10 +58,10 @@ export default function LiveScannerModal({
     setLoading(true);
     setError("");
     setLogs([
-      `[1/4] Отправка запроса "${target}" в поисковый контур...`,
-      "[2/4] Сверка с открытым реестром Y Combinator (5 000+ компаний вне СНГ) и индексом прессы HN/TechCrunch...",
+      `[1/4] Отправка запроса "${target}" и проверка реестра YC Top Companies...`,
+      "[2/4] Запрос в Wikipedia Search/Summary API для верификации оценки/ARR ($300M+)...",
       "[3/4] Прямая HTTP-телеметрия сайта и страницы /pricing...",
-      "[4/4] Проверка по 5 критериям собственника и расчёт индекса 90 дней...",
+      "[4/4] Проверка К1–К5, генерация триггера пересмотра и сохранение в serverStore...",
     ]);
 
     try {
@@ -59,8 +74,8 @@ export default function LiveScannerModal({
       if (!res.ok || data.error) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
-      setLogs(data.telemetryLog || ["Анализ завершён."]);
-      onAddCards([data.card], true);
+      setLogs(data.telemetryLog || ["Анализ завершён и сохранён в облачном хранилище."]);
+      onAddCards([data.card], true, data.funnelStats || null);
       setQuery("");
       onClose();
     } catch (err) {
@@ -74,9 +89,10 @@ export default function LiveScannerModal({
     setLoading(true);
     setError("");
     setLogs([
-      "[1/3] Запрос к открытому глобальному индексу Y Combinator Top Companies (исключая СНГ)...",
-      "[2/3] Отбор новых компаний, которых ещё нет в вашей базе, и парсинг пресс-упоминаний...",
-      "[3/3] Прогон через фильтр 5 критериев К1–К5 и добавление карточек в радар...",
+      "[1/4] Опрос открытого реестра Y Combinator Top Companies и ленты Hacker News (Show HN / Launch)...",
+      "[2/4] Отсев дублей и географии СНГ на входе...",
+      "[3/4] Прогон новых кандидатов через Wikipedia API, телеметрию сайтов и фильтр К1–К5...",
+      "[4/4] Запись прошедших и отсеянных моделей в serverStore и обновление воронки...",
     ]);
 
     try {
@@ -93,9 +109,17 @@ export default function LiveScannerModal({
         throw new Error(data.error || `HTTP ${res.status}`);
       }
       if (!data.cards || data.cards.length === 0) {
-        setError("В выбранном сегменте все топ-компании индекса уже добавлены в радар. Выберите другой сектор или введите запрос вручную.");
+        if (data.funnelStats) {
+          onAddCards([], false, data.funnelStats);
+        }
+        setLogs([
+          data.sourceSummary || "Новых кандидатов не найдено — поток проанализирован.",
+        ]);
+        setError(
+          "В выбранном сегменте все свежие кандидаты уже добавлены в радар. Выберите другой сектор или проверьте URL вручную."
+        );
       } else {
-        onAddCards(data.cards, true);
+        onAddCards(data.cards, true, data.funnelStats || null);
         onClose();
       }
     } catch (err) {
@@ -195,8 +219,21 @@ export default function LiveScannerModal({
             </form>
           ) : (
             <div>
+              {funnelStats && (
+                <div className="funnel-strip-bar compact" style={{ marginBottom: 12 }}>
+                  <span className="funnel-strip-label">Живая воронка:</span>
+                  <span className="funnel-strip-metrics mono">
+                    Поток источников: <strong>{funnelStats.rawScanned}</strong> → Глубокий разбор:{" "}
+                    <strong>{funnelStats.screened}</strong> → Допущено (К1–К5):{" "}
+                    <strong className="funnel-pass">{funnelStats.passed}</strong> · Отсеяно:{" "}
+                    <strong className="funnel-fail">{funnelStats.rejected}</strong>
+                  </span>
+                </div>
+              )}
+
               <p style={{ fontSize: 13, color: "var(--ink-secondary)", marginBottom: 14, lineHeight: 1.55 }}>
-                Радар обращается к открытому глобальному реестру <strong>Y Combinator Top Companies ($300M+)</strong> и деловой прессе, отбирает новые зарубежные компании и прогоняет их через критерии К1–К5.
+                Кнопка забирает свежую пачку реальных кандидатов из открытого каталога{" "}
+                <strong>Y Combinator</strong> и ленты <strong>Hacker News (Show HN / Launch)</strong>, проверяет масштаб через Wikipedia API и прогоняет через критерии К1–К5 + гео СНГ.
               </p>
               <label style={{ display: "block", fontSize: 12.5, fontWeight: 500, marginBottom: 8 }}>
                 Целевой сектор для авто-поиска:
@@ -216,11 +253,11 @@ export default function LiveScannerModal({
                 </select>
                 <button
                   type="button"
-                  className="btn btn-primary scan-submit-btn"
+                  className="btn btn-cobalt scan-submit-btn"
                   onClick={handleBatchDiscover}
                   disabled={loading}
                 >
-                  {loading ? "Идёт поиск..." : "Найти пачку"}
+                  {loading ? "Сканирую YC + HN..." : "Запустить авто-поиск"}
                 </button>
               </div>
             </div>

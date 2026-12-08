@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { AI_VERDICT_BADGE } from "@/lib/formatters";
 import { EvaluatedModel } from "@/lib/scoring";
 
 interface Props {
@@ -301,8 +302,11 @@ export default function KaiAssistantWidget({
           </div>
 
           <div className={`kai-obs-body ${perspective === "skeptic" ? "is-skeptic" : ""}`}>
-            <div className="kai-obs-kicker">
-              {perspective === "skeptic" ? "СТРЕСС-ТЕСТ · СКЕПТИК" : "ВЕРДИКТ · ИНВЕСТОР"}
+            <div className="kai-obs-kicker-row">
+              <div className="kai-obs-kicker">
+                {perspective === "skeptic" ? "СТРЕСС-ТЕСТ · СКЕПТИК" : "ВЕРДИКТ · ИНВЕСТОР"}
+              </div>
+              <span className="ai-disclaimer-badge dark">{AI_VERDICT_BADGE}</span>
             </div>
             <p className="kai-obs-verdict">
               {loading && !drawerOpen ? "Сверяю цифры и риски..." : compactVerdict}
@@ -393,8 +397,9 @@ export default function KaiAssistantWidget({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/images/kai-avatar.jpg?v=3" alt="Кай" className="kai-head-avatar" />
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 14.5, display: "flex", alignItems: "center", gap: 7 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14.5, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7 }}>
                     Кай <span className="kai-obs-dot static" />
+                    <span className="ai-disclaimer-badge">{AI_VERDICT_BADGE}</span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
                     Венчурный партнёр · {targetCompany}

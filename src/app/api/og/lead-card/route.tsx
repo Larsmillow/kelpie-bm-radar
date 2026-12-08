@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   try {
     const id = req.nextUrl.searchParams.get("id");
-    const response = createLeadCardResponse(id);
-    response.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+    const response = await createLeadCardResponse(id);
+    response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (err) {
     return NextResponse.json(

@@ -1,3 +1,4 @@
+import { K5_UNVERIFIED_NOTE } from "@/lib/formatters";
 import { BusinessModelCard, RevenueTypeTag } from "@/types/radar";
 
 interface YcCompany {
@@ -20,10 +21,12 @@ interface YcCompany {
 }
 
 interface HnStory {
+  objectID?: string;
   title?: string;
   url?: string;
   created_at?: string;
   points?: number;
+  story_text?: string;
 }
 
 interface SiteTelemetry {
@@ -32,9 +35,25 @@ interface SiteTelemetry {
   domain: string;
   title: string;
   description: string;
+  textSnippet: string;
   hasPricingPage: boolean;
   recurringSignals: string[];
   riskSignals: string[];
+}
+
+interface WikipediaEvidence {
+  found: boolean;
+  title: string;
+  url: string;
+  extract: string;
+}
+
+interface ScaleVerificationResult {
+  confirmed300m: boolean;
+  evidenceSummary: string;
+  extractedValuationLabel: string | null;
+  extractedOrderUsdM: number | null;
+  matchedSourceLabel: string | null;
 }
 
 let ycTopCache: YcCompany[] | null = null;
@@ -103,6 +122,226 @@ async function searchHnPress(query: string): Promise<HnStory[]> {
   return [];
 }
 
+async function fetchRecentShowHnStories(): Promise<HnStory[]> {
+  try {
+    const u = new URL("https://hn.algolia.com/api/v1/search_by_date");
+    u.searchParams.set("tags", "show_hn");
+    u.searchParams.set("hitsPerPage", "45");
+    const res = await fetch(u.toString(), {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const hits = (json.hits || []) as HnStory[];
+      if (hits.length > 0) return hits;
+    }
+  } catch {
+    // fallback below
+  }
+
+  try {
+    const u = new URL("https://hn.algolia.com/api/v1/search_by_date");
+    u.searchParams.set("query", "Show HN");
+    u.searchParams.set("tags", "story");
+    u.searchParams.set("hitsPerPage", "45");
+    const res = await fetch(u.toString(), {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return (json.hits || []) as HnStory[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+async function queryWikipediaCompany(rawTerm: string): Promise<WikipediaEvidence> {
+  const empty: WikipediaEvidence = { found: false, title: "", url: "", extract: "" };
+  const cleaned = rawTerm
+    .replace(/^https?:\/\/(www\.)?/i, "")
+    .split("/")[0]
+    .replace(/\.(com|io|ai|co|org|net|app|dev|so)$/i, "")
+    .trim();
+
+  if (!cleaned || cleaned.length < 2) return empty;
+  // Skip long multi-word Russian niche prompts that are not company names
+  if (/[а-яА-ЯёЁ]/.test(cleaned) && cleaned.split(/\s+/).length > 3) {
+    return empty;
+  }
+
+  try {
+    const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
+    searchUrl.searchParams.set("action", "query");
+    searchUrl.searchParams.set("list", "search");
+    searchUrl.searchParams.set("srsearch", `${cleaned} software OR company OR platform`);
+    searchUrl.searchParams.set("srlimit", "3");
+    searchUrl.searchParams.set("format", "json");
+
+    const sRes = await fetch(searchUrl.toString(), {
+      signal: AbortSignal.timeout(4000),
+      headers: {
+        "User-Agent": "VentureRadarBot/1.0 (https://kelpie-venture-radar.vercel.app)",
+      },
+    });
+    if (!sRes.ok) return empty;
+    const sData = (await sRes.json()) as {
+      query?: { search?: Array<{ title?: string; snippet?: string }> };
+    };
+    const hits = sData?.query?.search || [];
+    if (!hits.length) return empty;
+
+    const keyToken = cleaned.toLowerCase().split(/\s+/)[0];
+    const matchedHit =
+      hits.find((h) => (h.title || "").toLowerCase().includes(keyToken)) ||
+      hits.find((h) => (h.snippet || "").toLowerCase().includes(keyToken));
+    if (!matchedHit?.title) return empty;
+
+    const exactTitle = matchedHit.title;
+
+    // Fetch REST summary + intro/full extract in parallel for scale/ARR mentions
+    const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(exactTitle.replace(/\s+/g, "_"))}`;
+    const extractUrl = new URL("https://en.wikipedia.org/w/api.php");
+    extractUrl.searchParams.set("action", "query");
+    extractUrl.searchParams.set("prop", "extracts");
+    extractUrl.searchParams.set("explaintext", "true");
+    extractUrl.searchParams.set("exchars", "3600");
+    extractUrl.searchParams.set("titles", exactTitle);
+    extractUrl.searchParams.set("format", "json");
+
+    const [sumRes, extRes] = await Promise.allSettled([
+      fetch(summaryUrl, {
+        signal: AbortSignal.timeout(4000),
+        headers: { "User-Agent": "VentureRadarBot/1.0" },
+      }),
+      fetch(extractUrl.toString(), {
+        signal: AbortSignal.timeout(4000),
+        headers: { "User-Agent": "VentureRadarBot/1.0" },
+      }),
+    ]);
+
+    let pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(exactTitle.replace(/\s+/g, "_"))}`;
+    let summaryText = "";
+
+    if (sumRes.status === "fulfilled" && sumRes.value.ok) {
+      const sumJson = (await sumRes.value.json()) as {
+        extract?: string;
+        content_urls?: { desktop?: { page?: string } };
+      };
+      if (sumJson?.content_urls?.desktop?.page) {
+        pageUrl = sumJson.content_urls.desktop.page;
+      }
+      if (sumJson?.extract) {
+        summaryText = sumJson.extract;
+      }
+    }
+
+    let fullExtract = "";
+    if (extRes.status === "fulfilled" && extRes.value.ok) {
+      const extJson = (await extRes.value.json()) as {
+        query?: { pages?: Record<string, { extract?: string }> };
+      };
+      const pages = extJson?.query?.pages || {};
+      const firstPage = Object.values(pages)[0];
+      if (firstPage?.extract) {
+        fullExtract = firstPage.extract;
+      }
+    }
+
+    const combinedExtract = (fullExtract || summaryText).replace(/\s+/g, " ").trim().slice(0, 3200);
+    if (!combinedExtract) return empty;
+
+    return {
+      found: true,
+      title: exactTitle,
+      url: pageUrl,
+      extract: combinedExtract,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function evaluatePublicScaleEvidence(params: {
+  wiki: WikipediaEvidence;
+  ycMatch?: YcCompany;
+  siteInfo: SiteTelemetry | null;
+}): ScaleVerificationResult {
+  const sources: Array<{ label: string; text: string }> = [];
+  if (params.wiki.found && params.wiki.extract) {
+    sources.push({ label: `Wikipedia (${params.wiki.title})`, text: params.wiki.extract });
+  }
+  if (params.ycMatch) {
+    const ycText = `${params.ycMatch.one_liner || ""} ${params.ycMatch.long_description || ""} ${params.ycMatch.status || ""}`.trim();
+    if (ycText) {
+      sources.push({ label: `YC Top Companies (${params.ycMatch.name})`, text: ycText });
+    }
+  }
+  if (params.siteInfo?.reachable) {
+    const sText = `${params.siteInfo.title} ${params.siteInfo.description} ${params.siteInfo.textSnippet}`.trim();
+    if (sText) {
+      sources.push({ label: `Сайт ${params.siteInfo.domain}`, text: sText });
+    }
+  }
+
+  let bestOrderM = 0;
+  let bestLabel: string | null = null;
+  let matchedSnippet = "";
+  let matchedSourceLabel: string | null = null;
+
+  for (const src of sources) {
+    const billionRegex = /\$\s*(\d+(?:[.,]\d+)?)\s*(?:billion|bn|b\b)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = billionRegex.exec(src.text)) !== null) {
+      const num = parseFloat(m[1].replace(",", "."));
+      if (Number.isFinite(num) && num >= 0.3) {
+        const orderM = Math.round(num * 1000);
+        if (orderM > bestOrderM) {
+          bestOrderM = orderM;
+          bestLabel = `$${num} млрд (по данным ${src.label})`;
+          matchedSourceLabel = src.label;
+          const idx = Math.max(0, m.index - 45);
+          matchedSnippet = src.text.slice(idx, idx + 150).trim();
+        }
+      }
+    }
+
+    const millionRegex = /\$\s*(\d+(?:[.,]\d+)?)\s*(?:million|mn|m\b)/gi;
+    while ((m = millionRegex.exec(src.text)) !== null) {
+      const num = parseFloat(m[1].replace(",", "."));
+      if (Number.isFinite(num) && num >= 300) {
+        const orderM = Math.round(num);
+        if (orderM > bestOrderM) {
+          bestOrderM = orderM;
+          bestLabel = `$${Math.round(num)} млн (по данным ${src.label})`;
+          matchedSourceLabel = src.label;
+          const idx = Math.max(0, m.index - 45);
+          matchedSnippet = src.text.slice(idx, idx + 150).trim();
+        }
+      }
+    }
+  }
+
+  if (bestOrderM >= 300 && bestLabel) {
+    return {
+      confirmed300m: true,
+      evidenceSummary: matchedSnippet ? `${matchedSourceLabel}: "${matchedSnippet}"` : bestLabel,
+      extractedValuationLabel: bestLabel,
+      extractedOrderUsdM: bestOrderM,
+      matchedSourceLabel,
+    };
+  }
+
+  return {
+    confirmed300m: false,
+    evidenceSummary: K5_UNVERIFIED_NOTE,
+    extractedValuationLabel: null,
+    extractedOrderUsdM: null,
+    matchedSourceLabel: null,
+  };
+}
+
 function normalizeUrlInput(raw: string): string | null {
   const trimmed = raw.trim();
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
@@ -112,7 +351,7 @@ function normalizeUrlInput(raw: string): string | null {
   return null;
 }
 
-function extractMeta(html: string): { title: string; description: string } {
+function extractMeta(html: string): { title: string; description: string; textSnippet: string } {
   const tMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const dMatch =
     html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ||
@@ -124,9 +363,17 @@ function extractMeta(html: string): { title: string; description: string } {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 320);
+  const plainBody = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 2200);
   return {
     title: clean(tMatch?.[1]),
     description: clean(dMatch?.[1]),
+    textSnippet: plainBody,
   };
 }
 
@@ -144,6 +391,7 @@ async function probeWebsite(targetUrl: string): Promise<SiteTelemetry> {
     domain,
     title: "",
     description: "",
+    textSnippet: "",
     hasPricingPage: false,
     recurringSignals: [],
     riskSignals: [],
@@ -209,6 +457,7 @@ async function probeWebsite(targetUrl: string): Promise<SiteTelemetry> {
       domain: new URL(res.url || targetUrl).hostname.replace(/^www\./, ""),
       title: meta.title,
       description: meta.description,
+      textSnippet: meta.textSnippet,
       hasPricingPage: pricingHtml.length > 500 || combined.includes("/pricing"),
       recurringSignals: recTerms.filter(([k]) => combined.includes(k)).map(([, v]) => v),
       riskSignals: riskTerms.filter(([k]) => combined.includes(k)).map(([, v]) => v),
@@ -219,12 +468,12 @@ async function probeWebsite(targetUrl: string): Promise<SiteTelemetry> {
 }
 
 const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инвестиционный аналитик венчурного холдинга.
-Твоя задача — оценить бизнес-модель (компанию, URL или нишу) по 5 жёстким критериям собственника и оценить реальную вероятность за 3 месяца (90 дней) собрать MVP, проверить спрос и получить ПЕРВУЮ ОПЛАТУ от клиента.
+Твоя задача — оценить бизнес-модель (компанию, URL или нишу) по 5 жёстким критериям собственника и оценить сравнительный индекс запуска за 90 дней.
 
-ЖЁСТКИЕ ПРАВИЛА СТИЛЯ:
+ЖЁСТКИЕ ПРАВИЛА СТИЛЯ И ДОСТОВЕРНОСТИ:
 - СТРОГО БЕЗ ЭМОДЗИ. Ни одного эмодзи ни в одном поле.
-- Пиши сухим, точным, предметным русским языком опытного операционного директора. Никакой ИИ-воды ("инновационный", "революционный", "уникальный", "оптимизировать процессы").
-- В критерии 5 ОБЯЗАТЕЛЬНО укажи реальную компанию на этом рынке (вне СНГ) с оценкой / капитализацией / сделкой M&A порядка $300 млн и выше. Если в такой узкой модели в мире нет компании масштаба $300M+, ставь c5_proven_300m.passed = false!
+- Пиши сухим, точным, предметным русским языком. Никакой ИИ-воды ("инновационный", "революционный", "уникальный", "оптимизировать процессы").
+- КРИТИЧНО ПРО ОЦЕНКУ КОМПАНИИ (К5): ЗАПРЕЩЕНО выдумывать оценку или ARR компании! Опирайся ТОЛЬКО на факты из поля "scaleVerification" / "wikipedia" / "ycRegistryMatch" / "liveSiteTelemetry". Если scaleVerification.confirmed300m === false, ставь для c5_proven_300m.confidence <= 64 (низкая уверенность) и явно пиши в примечании К5: "${K5_UNVERIFIED_NOTE}".
 - Если бизнес работает только в СНГ (РФ, Казахстан, Беларусь, Узбекистан и др.) — ставь geoExcluded = true и passedAll = false.
 - Особое внимание скрытым ловушкам:
   * К1 (Законно, 100% онлайн, без своей лицензии до первого клиента): отсекай телемедицину с рецептами, банкинг, брокеров, гемблинг, а также модели, требующие физического производства/монтажа IoT-датчиков или офлайн-точек.
@@ -238,8 +487,8 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
   "sector": "Короткая категория строго на русском (2-3 слова, например: Локальный сервис, HR и кадры, Аналитика продаж)",
   "exampleCompany": "Название реальной зарубежной компании-эталона",
   "companyUrl": "https://...",
-  "companyValuation": "Оценка / капитализация и факт (например: $1.8 млрд (раунд Series D / публичная NYSE))",
-  "valuationOrderUsdM": 1800,
+  "companyValuation": "Подтверждённая оценка / ARR с годом из переданных источников или 'Публичная оценка/ARR не подтверждены автоматически'",
+  "valuationOrderUsdM": 300,
   "howItMakesMoney": "На чём конкретно зарабатывает (2 плотных предложения)",
   "revenueFormat": "Формат выручки и типичный чек в $",
   "revenueTypeTag": "b2b_saas | usage_based | non_custodial_split | one_off | financial_risk",
@@ -250,16 +499,17 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
   "market": "География и сегмент рынка (вне СНГ)",
   "regionTag": "US / Global | EU / UK | Global SMB | APAC / AU | CIS (Excluded)",
   "failurePoint": "Конкретная практическая точка отказа на 90-дневном тесте и как её обойти",
+  "falsificationTrigger": "1 конкретное условие, при котором итоговый вердикт по этой модели пересматривается",
   "sourceTitle": "Название источника об оценке/модели",
   "sourceUrl": "https://... (используй реальный проверенный URL из переданного контекста)",
   "sourceDate": "YYYY-MM-DD",
   "geoExcluded": false,
   "criteria": {
-    "c1_legal_online": { "passed": true, "confidence": 94, "note": "Конкретное обоснование" },
-    "c2_recurring": { "passed": true, "confidence": 97, "note": "Конкретное обоснование" },
-    "c3_no_custody_credit_ins": { "passed": true, "confidence": 95, "note": "Конкретное обоснование" },
-    "c4_no_trading_gov": { "passed": true, "confidence": 99, "note": "Конкретное обоснование" },
-    "c5_proven_300m": { "passed": true, "confidence": 90, "note": "Конкретное обоснование с цифрой оценки компании-эталона" }
+    "c1_legal_online": { "passed": true, "confidence": 88, "note": "Конкретное обоснование" },
+    "c2_recurring": { "passed": true, "confidence": 90, "note": "Конкретное обоснование" },
+    "c3_no_custody_credit_ins": { "passed": true, "confidence": 89, "note": "Конкретное обоснование" },
+    "c4_no_trading_gov": { "passed": true, "confidence": 92, "note": "Конкретное обоснование" },
+    "c5_proven_300m": { "passed": true, "confidence": 85, "note": "Конкретное обоснование с цифрой и годом или пометкой о ручной проверке" }
   },
   "primaryRejectReason": "Если хотя бы один критерий false — чёткая причина отсева, иначе пустая строка",
   "edgeCaseNote": "Если есть пограничный нюанс — укажи коротко, иначе пустая строка",
@@ -270,7 +520,7 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
     "lowComplianceFriction": 13,
     "entryWindow": 10
   },
-  "whyThisRank": "Почему у модели именно такой шанс запуска и получения первой оплаты за 90 дней",
+  "whyThisRank": "Почему у модели именно такой индекс запуска и окно первой оплаты",
   "blueprint90d": {
     "wedgeAgainstGiant": "Узкий клин: за счёт чего новый продукт заберёт первых клиентов у гиганта",
     "weeks1_3_mvp": "Что конкретно собираем в MVP за первые 3 недели (без лишнего)",
@@ -353,21 +603,31 @@ function sanitizeCard(
   fallbackSourceTitle: string,
   fallbackSourceDate: string,
   discoverySource: string,
+  scaleCheck: ScaleVerificationResult,
   meta?: { isHeuristicFallback?: boolean; sourceVerifiedHttp?: boolean }
 ): BusinessModelCard {
   const cObj = (raw.criteria || {}) as Record<string, Record<string, unknown>>;
   const mkCrit = (k: string, defNote: string) => ({
     passed: Boolean(cObj[k]?.passed ?? true),
-    confidence: Math.max(55, Math.min(95, Number(cObj[k]?.confidence) || 82)),
+    confidence: Math.max(50, Math.min(95, Number(cObj[k]?.confidence) || 78)),
     note: String(cObj[k]?.note || defNote),
   });
+
+  const k5Crit = mkCrit("c5_proven_300m", K5_UNVERIFIED_NOTE);
+  // Strict hallucination guard: if public sources did NOT confirm $300M+, force Low (<70%) confidence + explicit note
+  if (!scaleCheck.confirmed300m) {
+    k5Crit.confidence = Math.min(k5Crit.confidence, 62);
+    k5Crit.note = K5_UNVERIFIED_NOTE;
+  } else if (k5Crit.confidence < 75) {
+    k5Crit.confidence = 82;
+  }
 
   const criteria = {
     c1_legal_online: mkCrit("c1_legal_online", "Проверено по профилю продукта и сайта."),
     c2_recurring: mkCrit("c2_recurring", "Проверена модель регулярной монетизации."),
     c3_no_custody_credit_ins: mkCrit("c3_no_custody_credit_ins", "Проверено отсутствие балансового риска и эскроу."),
     c4_no_trading_gov: mkCrit("c4_no_trading_gov", "Проверен сектор клиентов."),
-    c5_proven_300m: mkCrit("c5_proven_300m", "Проверен масштаб компании-аналога $300M+."),
+    c5_proven_300m: k5Crit,
   };
 
   const geoExcluded = Boolean(raw.geoExcluded);
@@ -418,6 +678,14 @@ function sanitizeCard(
 
   const bpRaw = (raw.blueprint90d || {}) as Record<string, unknown>;
 
+  const finalCompanyValuation = scaleCheck.confirmed300m
+    ? String(raw.companyValuation || scaleCheck.extractedValuationLabel || "$300M+ (подтверждено открытыми источниками)")
+    : K5_UNVERIFIED_NOTE;
+
+  const finalOrderUsdM = scaleCheck.confirmed300m
+    ? Math.max(300, Number(raw.valuationOrderUsdM) || scaleCheck.extractedOrderUsdM || 300)
+    : Math.min(250, Math.max(10, Number(raw.valuationOrderUsdM) || 50));
+
   return {
     id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: String(raw.name || "Облачная B2B SaaS-модель"),
@@ -425,9 +693,11 @@ function sanitizeCard(
     exampleCompany: String(raw.exampleCompany || domain),
     companyUrl: compUrl,
     companyDomain: domain,
-    companyValuation: String(raw.companyValuation || "$300 млн+ (оценка по данным раундов)"),
-    valuationOrderUsdM: Math.max(1, Number(raw.valuationOrderUsdM) || 350),
-    howItMakesMoney: String(raw.howItMakesMoney || "Регулярная подписка с бизнес-клиентов за облачную автоматизацию."),
+    companyValuation: finalCompanyValuation,
+    valuationOrderUsdM: finalOrderUsdM,
+    howItMakesMoney: String(
+      raw.howItMakesMoney || "Регулярная подписка с бизнес-клиентов за облачную автоматизацию."
+    ),
     revenueFormat: String(raw.revenueFormat || "B2B SaaS подписка"),
     revenueTypeTag: revTag,
     requiresEnterpriseSales: Boolean(raw.requiresEnterpriseSales),
@@ -439,6 +709,12 @@ function sanitizeCard(
     failurePoint: String(
       raw.failurePoint ||
         "Длинный онбординг при попытке охватить весь функционал лидера рынка — решается узким самообслуживаемым MVP одной ключевой функции."
+    ),
+    falsificationTrigger: String(
+      raw.falsificationTrigger ||
+        (passedAll
+          ? "Если в реальном аутриче клиенты потребуют онбординг >3 недель или интеграцию с закрытой ERP без предоплаты."
+          : `Вердикт пересматривается при полном устранении причин отсева (${rejectedCodes.join(", ")}) и подтверждении эталона $300M+.`)
     ),
     sourceTitle: String(raw.sourceTitle || fallbackSourceTitle),
     sourceUrl: String(fallbackSourceUrl || raw.sourceUrl || compUrl),
@@ -459,7 +735,7 @@ function sanitizeCard(
       : Math.min(28, baseProbability90d),
     whyThisRank: String(
       raw.whyThisRank ||
-        "Индекс рассчитан по скорости сборки MVP, простоте получения первой карточной оплаты и отсутствию регуляторных барьеров."
+        "Сравнительный индекс рассчитан по скорости сборки MVP, простоте первой карточной оплаты и отсутствию регуляторных барьеров."
     ),
     blueprint90d: passedAll
       ? {
@@ -467,8 +743,12 @@ function sanitizeCard(
             bpRaw.wedgeAgainstGiant ||
               "Узкая специализация под один сегмент SMB с запуском за 10 минут без годовых Enterprise-договоров."
           ),
-          weeks1_3_mvp: String(bpRaw.weeks1_3_mvp || "Сборка ядра продукта, self-serve онбординга и биллинга Stripe."),
-          weeks4_6_traction: String(bpRaw.weeks4_6_traction || "Прямой аутрич по базе ЛПР с персонализированным демо."),
+          weeks1_3_mvp: String(
+            bpRaw.weeks1_3_mvp || "Сборка ядра продукта, self-serve онбординга и биллинга Stripe."
+          ),
+          weeks4_6_traction: String(
+            bpRaw.weeks4_6_traction || "Прямой аутрич по базе ЛПР с персонализированным демо."
+          ),
           weeks7_12_monetization: String(
             bpRaw.weeks7_12_monetization || "Перевод триалов в ежемесячную подписку $99–$249/мес."
           ),
@@ -485,7 +765,8 @@ function sanitizeCard(
 
 export async function scanSingleQuery(
   query: string,
-  ycPrefetched?: YcCompany
+  ycPrefetched?: YcCompany,
+  hnPrefetched?: { title: string; url?: string; date?: string }
 ): Promise<{
   card: BusinessModelCard;
   telemetryLog: string[];
@@ -516,42 +797,71 @@ export async function scanSingleQuery(
       `Найден профиль в глобальном реестре Y Combinator Top Companies: ${matchedYc.name} (${matchedYc.batch || "YC"}, статус: ${matchedYc.status || "Active"})`
     );
   } else {
-    telemetryLog.push("Прямого совпадения в YC Top-91 нет — выполняю поиск по открытым пресс-источникам и веб-домену");
+    telemetryLog.push("Прямого совпадения в YC Top Companies нет — запрашиваю Wikipedia API и открытые пресс-источники");
   }
 
-  // 2. Determine URL to probe
+  // 2. Probe URL + Wikipedia Search/Summary API + HN Press Index in parallel
   const candidateUrl =
-    normalizeUrlInput(qClean) || (matchedYc?.website ? matchedYc.website : null);
-  let siteInfo: SiteTelemetry | null = null;
-  if (candidateUrl) {
-    siteInfo = await probeWebsite(candidateUrl);
+    normalizeUrlInput(qClean) || hnPrefetched?.url || (matchedYc?.website ? matchedYc.website : null);
+  const wikiLookupTerm = matchedYc?.name || qClean;
+  const hnSearchTerm = matchedYc ? `${matchedYc.name}` : qClean;
+
+  const [siteInfo, wikiInfo, stories] = await Promise.all([
+    candidateUrl ? probeWebsite(candidateUrl) : Promise.resolve(null),
+    queryWikipediaCompany(wikiLookupTerm),
+    searchHnPress(hnSearchTerm),
+  ]);
+
+  if (siteInfo) {
     if (siteInfo.reachable) {
       telemetryLog.push(
         `Телеметрия сайта ${siteInfo.domain}: HTTP 200, /pricing=${siteInfo.hasPricingPage ? "обнаружен" : "нет"}, сигналы выручки: ${siteInfo.recurringSignals.join(", ") || "неявные"}`
       );
     } else {
-      telemetryLog.push(`Сайт ${candidateUrl} закрыт от серверного бота или недоступен — опираемся на индекс прессы`);
+      telemetryLog.push(`Сайт ${candidateUrl} закрыт (Cloudflare/антибот) или недоступен — опираемся на Wikipedia API и пресс-индекс`);
     }
   }
 
-  // 3. Query HN / TechCrunch Algolia press index
-  const hnSearchTerm = matchedYc ? `${matchedYc.name}` : qClean;
-  const stories = await searchHnPress(hnSearchTerm);
+  if (wikiInfo.found) {
+    telemetryLog.push(`Wikipedia Search/Summary API: найдена статья "${wikiInfo.title}"`);
+  } else {
+    telemetryLog.push("Wikipedia Search/Summary API: отдельная статья о компании не найдена");
+  }
+
+  // 3. Deterministic K5 ($300M+) scale fact extraction before LLM
+  const scaleVerification = evaluatePublicScaleEvidence({
+    wiki: wikiInfo,
+    ycMatch: matchedYc,
+    siteInfo,
+  });
+
+  if (scaleVerification.confirmed300m) {
+    telemetryLog.push(`Факт К5 ($300M+) подтверждён автоматически: ${scaleVerification.extractedValuationLabel}`);
+  } else {
+    telemetryLog.push(`К5 не подтверждён автоматически — будет выставлена уверенность «Низкая (<70%)» (${K5_UNVERIFIED_NOTE})`);
+  }
+
   const bestStory = stories.find((s) => s.url) || stories[0];
   if (bestStory?.url) {
     telemetryLog.push(
-      `Найден внешний источник в индексе прессы: "${(bestStory.title || "").slice(0, 70)}" (${(bestStory.created_at || "").slice(0, 10)})`
+      `Найден источник в HN Algolia: "${(bestStory.title || "").slice(0, 70)}" (${(bestStory.created_at || "").slice(0, 10)})`
     );
   }
 
   const verifiedSourceUrl =
+    (wikiInfo.found ? wikiInfo.url : "") ||
     (matchedYc?.slug ? `https://www.ycombinator.com/companies/${matchedYc.slug}` : "") ||
+    hnPrefetched?.url ||
     bestStory?.url ||
     siteInfo?.finalUrl ||
     `https://hn.algolia.com/?q=${encodeURIComponent(qClean)}`;
 
-  const verifiedSourceTitle = matchedYc
+  const verifiedSourceTitle = wikiInfo.found
+    ? `Wikipedia — ${wikiInfo.title}`
+    : matchedYc
     ? `Y Combinator Official Company Profile — ${matchedYc.name} (${matchedYc.status || "Top Company"})`
+    : hnPrefetched?.title
+    ? `Hacker News (Show HN) — ${hnPrefetched.title}`
     : bestStory?.title
     ? `Press / HN Index — ${bestStory.title}`
     : siteInfo?.title
@@ -559,19 +869,26 @@ export async function scanSingleQuery(
     : `Open Web Search Index — ${qClean}`;
 
   const verifiedSourceDate =
+    hnPrefetched?.date?.slice(0, 10) ||
     (bestStory?.created_at ? bestStory.created_at.slice(0, 10) : "") ||
     new Date().toISOString().slice(0, 10);
 
   const verifiedCompanyUrl =
     siteInfo?.finalUrl ||
     matchedYc?.website ||
+    hnPrefetched?.url ||
     bestStory?.url ||
-    `https://www.ycombinator.com/companies`;
+    (wikiInfo.found ? wikiInfo.url : "") ||
+    "https://www.ycombinator.com/companies";
 
-  // 4. Synthesize via LLM (Groq / Gemini) grounded on real telemetry
+  // 4. Synthesize via LLM grounded strictly on verified public telemetry
   const contextPayload = JSON.stringify(
     {
       userQuery: qClean,
+      scaleVerification,
+      wikipediaExtract: wikiInfo.found
+        ? { title: wikiInfo.title, url: wikiInfo.url, extract: wikiInfo.extract.slice(0, 1600) }
+        : null,
       ycRegistryMatch: matchedYc
         ? {
             name: matchedYc.name,
@@ -583,10 +900,20 @@ export async function scanSingleQuery(
             tags: matchedYc.tags,
             status: matchedYc.status,
             teamSize: matchedYc.team_size,
-            topCompany300mPlus: true,
           }
         : null,
-      liveSiteTelemetry: siteInfo,
+      liveSiteTelemetry: siteInfo
+        ? {
+            reachable: siteInfo.reachable,
+            domain: siteInfo.domain,
+            title: siteInfo.title,
+            description: siteInfo.description,
+            hasPricingPage: siteInfo.hasPricingPage,
+            recurringSignals: siteInfo.recurringSignals,
+            riskSignals: siteInfo.riskSignals,
+          }
+        : null,
+      hackerNewsSeed: hnPrefetched || null,
       pressMentions: stories.slice(0, 4).map((s) => ({
         title: s.title,
         url: s.url,
@@ -602,43 +929,52 @@ export async function scanSingleQuery(
   const llmJson = await callLlmJson(contextPayload);
 
   if (llmJson) {
-    telemetryLog.push("Структурный аудит 5 критериев и расчёт индекса 90 дней завершены");
+    telemetryLog.push("Структурный аудит К1–К5 и расчёт сравнительного индекса завершены");
     const card = sanitizeCard(
       llmJson,
       verifiedCompanyUrl,
       verifiedSourceUrl,
       verifiedSourceTitle,
       verifiedSourceDate,
-      matchedYc ? "Реестр YC + телеметрия сайта" : "Открытые источники + пресс-индекс",
+      hnPrefetched
+        ? "Show HN + Wikipedia API + аудит"
+        : matchedYc
+        ? "Реестр YC + Wikipedia API + телеметрия сайта"
+        : wikiInfo.found
+        ? "Wikipedia API + телеметрия сайта"
+        : "Открытые источники + пресс-индекс",
+      scaleVerification,
       {
         isHeuristicFallback: false,
-        sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc),
+        sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc || wikiInfo.found),
       }
     );
     return { card, telemetryLog };
   }
 
-  // 5. Deterministic fallback if external LLM is unreachable (explicitly flagged with low 55-65% confidence)
-  telemetryLog.push("Внешняя LLM недоступна — применена резервная эвристика без LLM (уверенность 55–65%)");
-  const combinedLow = `${qClean} ${matchedYc?.long_description || ""} ${matchedYc?.industries?.join(" ") || ""} ${siteInfo?.title || ""} ${siteInfo?.description || ""}`.toLowerCase();
+  // 5. Deterministic fallback if external LLM is unreachable
+  telemetryLog.push("Внешняя LLM недоступна — применена резервная эвристика без LLM (низкая уверенность)");
+  const combinedLow = `${qClean} ${wikiInfo.extract} ${matchedYc?.long_description || ""} ${matchedYc?.industries?.join(" ") || ""} ${siteInfo?.title || ""} ${siteInfo?.description || ""}`.toLowerCase();
   const isCis = CIS_KEYWORDS.some((k) => combinedLow.includes(k));
   const isTradingGov = /trading|forex|crypto exchange|brokerage|govtech|municipality|трейдинг|форекс|госзакуп|госсервис/i.test(combinedLow);
   const isCreditInsCustody = /lending|loan|bnpl|insurance|insurtech|escrow|remittance|neobank|payroll|кредит|страхов|эскроу|кошелек/i.test(combinedLow);
   const isLicensed = isTradingGov || isCreditInsCustody || /telehealth|prescription|pharmacy|hipaa|bank|телемедицин|аптек|лицензи/i.test(combinedLow);
   const isOneOff = /one-off|template store|разовая продажа/i.test(combinedLow);
-  const has300m = Boolean(matchedYc) || !/micro-saas|pet project|микро-утилит/i.test(combinedLow);
+  const has300m = scaleVerification.confirmed300m;
 
   const fallbackRaw: Record<string, unknown> = {
     name: matchedYc
       ? `${matchedYc.one_liner || matchedYc.name} (модель ${matchedYc.name})`
+      : hnPrefetched?.title
+      ? hnPrefetched.title.replace(/^Show HN:\s*/i, "").slice(0, 96)
       : `Облачный продукт в нише: ${qClean}`,
-    sector: matchedYc?.industries?.join(" / ") || "B2B SaaS",
+    sector: matchedYc?.industries?.join(" / ") || "B2B Software",
     exampleCompany: matchedYc?.name || siteInfo?.domain || qClean,
     companyUrl: verifiedCompanyUrl,
-    companyValuation: matchedYc
-      ? "$300 млн+ (входит в официальный список Y Combinator Top Companies)"
-      : "Требует ручной верификации раунда по эталону ниши ($300M+)",
-    valuationOrderUsdM: matchedYc ? 600 : 300,
+    companyValuation: scaleVerification.confirmed300m
+      ? scaleVerification.extractedValuationLabel || "$300M+ (подтверждено открытыми источниками)"
+      : K5_UNVERIFIED_NOTE,
+    valuationOrderUsdM: scaleVerification.extractedOrderUsdM || 50,
     howItMakesMoney:
       matchedYc?.long_description?.slice(0, 260) ||
       siteInfo?.description ||
@@ -649,6 +985,9 @@ export async function scanSingleQuery(
     market: matchedYc?.all_locations || "США / ЕС (вне СНГ)",
     failurePoint:
       "Риск затянуть разработку копированием второстепенных функций лидера вместо запуска одной ключевой self-serve фичи за 3 недели.",
+    falsificationTrigger: scaleVerification.confirmed300m
+      ? "Если клиенты потребуют длинный корпоративный аудит безопасности или прямой договор до первого платежа."
+      : "Если при ручной проверке К5 не найдётся ни одного прибыльного эталона категории масштаба $300M+.",
     sourceTitle: verifiedSourceTitle,
     sourceUrl: verifiedSourceUrl,
     sourceDate: verifiedSourceDate,
@@ -680,10 +1019,10 @@ export async function scanSingleQuery(
       },
       c5_proven_300m: {
         passed: has300m,
-        confidence: matchedYc ? 65 : 55,
-        note: matchedYc
-          ? `${matchedYc.name} найдена в списке Y Combinator Top Companies (масштаб подтверждён каталогом).`
-          : "Эвристика без LLM: масштаб $300M+ не подтверждён — проверьте вручную.",
+        confidence: scaleVerification.confirmed300m ? 82 : 55,
+        note: scaleVerification.confirmed300m
+          ? `Подтверждено автоматически: ${scaleVerification.evidenceSummary}`
+          : K5_UNVERIFIED_NOTE,
       },
     },
     scoreBreakdown: {
@@ -704,25 +1043,43 @@ export async function scanSingleQuery(
     verifiedSourceTitle,
     verifiedSourceDate,
     "Оценка эвристикой (без LLM)",
+    scaleVerification,
     {
       isHeuristicFallback: true,
-      sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc),
+      sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc || wikiInfo.found),
     }
   );
   return { card, telemetryLog };
 }
 
+function extractShowHnProductName(title: string): string {
+  const withoutPrefix = title.replace(/^(?:Show|Launch)\s+HN:\s*/i, "").trim();
+  const split = withoutPrefix.split(/\s+(?:–|—|-|:|\|)\s+/)[0]?.trim() || withoutPrefix;
+  return split.slice(0, 48);
+}
+
 export async function discoverBatchFromWeb(
   sectorFilter: string,
   excludeNames: string[]
-): Promise<{ cards: BusinessModelCard[]; sourceSummary: string }> {
-  const ycList = await getYcTopCompanies();
-  const excludedSet = new Set(excludeNames.map((n) => n.toLowerCase().trim()));
+): Promise<{
+  cards: BusinessModelCard[];
+  passedCards: BusinessModelCard[];
+  rejectedCards: BusinessModelCard[];
+  rawBatchScanned: number;
+  evaluatedCount: number;
+  sourceSummary: string;
+}> {
+  const [ycList, hnStories] = await Promise.all([
+    getYcTopCompanies(),
+    fetchRecentShowHnStories(),
+  ]);
 
-  const candidates = ycList.filter((c) => {
+  const excludedSet = new Set(excludeNames.map((n) => n.toLowerCase().trim()));
+  const rawBatchScanned = ycList.length + hnStories.length;
+
+  const ycCandidates = ycList.filter((c) => {
     const nm = c.name.toLowerCase().trim();
     if (excludedSet.has(nm)) return false;
-    // Skip CIS
     const loc = (c.all_locations || "").toLowerCase();
     if (CIS_KEYWORDS.some((k) => loc.includes(k))) return false;
 
@@ -742,12 +1099,48 @@ export async function discoverBatchFromWeb(
     return true;
   });
 
-  // Pick up to 2 fresh real companies per batch click so live scan finishes fast (~4-6s)
-  const picked = candidates.slice(0, 2);
-  const results = await Promise.all(picked.map((c) => scanSingleQuery(c.name, c)));
+  const hnCandidates = hnStories.filter((s) => {
+    if (!s.title || !s.url) return false;
+    if (!/^https?:\/\//i.test(s.url)) return false;
+    const prodName = extractShowHnProductName(s.title).toLowerCase();
+    if (!prodName || excludedSet.has(prodName)) return false;
+    const low = `${s.title} ${s.url}`.toLowerCase();
+    if (CIS_KEYWORDS.some((k) => low.includes(k))) return false;
+    if (sectorFilter === "fintech_trap") {
+      return /fintech|pay|bank|crypto|insur|trading|credit|finance/i.test(low);
+    }
+    if (sectorFilter === "health_trap") {
+      return /health|med|clinic|bio|patient|doctor/i.test(low);
+    }
+    return true;
+  });
+
+  const pickedYc = ycCandidates.slice(0, 2);
+  const pickedHn = hnCandidates.slice(0, 1);
+
+  const scanJobs: Array<Promise<{ card: BusinessModelCard; telemetryLog: string[] }>> = [
+    ...pickedYc.map((c) => scanSingleQuery(c.name, c)),
+    ...pickedHn.map((s) => {
+      const cleanName = extractShowHnProductName(s.title || "");
+      return scanSingleQuery(cleanName, undefined, {
+        title: s.title || cleanName,
+        url: s.url,
+        date: s.created_at,
+      });
+    }),
+  ];
+
+  const results = await Promise.all(scanJobs);
+  const cards = results.map((r) => r.card);
+  const passedCards = cards.filter((c) => c.passedAll);
+  const rejectedCards = cards.filter((c) => !c.passedAll);
 
   return {
-    cards: results.map((r) => r.card),
-    sourceSummary: `Проверено ${results.length} новых компаний из открытого реестра Y Combinator Top Companies + индекс прессы HN Algolia`,
+    cards,
+    passedCards,
+    rejectedCards,
+    rawBatchScanned,
+    evaluatedCount: cards.length,
+    sourceSummary: `Просмотрено ${rawBatchScanned} кандидатов (YC: ${ycList.length}, Show HN: ${hnStories.length}) → глубокий разбор ${cards.length} (допущено ${passedCards.length}, отсеяно ${rejectedCards.length})`,
   };
 }

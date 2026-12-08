@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { scanSingleQuery } from "@/lib/liveEngine";
 import { checkAdminTokenIfConfigured, consumeRateLimit, getRequestClientIp } from "@/lib/rate-limit";
+import { recordDiscoveryRun, saveStoredModels } from "@/lib/serverStore";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -29,7 +30,13 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await scanSingleQuery(query);
-    return NextResponse.json(result);
+    await saveStoredModels([result.card]);
+    const funnelStats = await recordDiscoveryRun({
+      rawScannedDelta: 1,
+      sourcesLabel: "Live Scan + Wikipedia API + YC",
+    });
+
+    return NextResponse.json({ ...result, funnelStats });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Ошибка сканирования источника";
     return NextResponse.json({ error: msg }, { status: 500 });

@@ -83,14 +83,21 @@ export default function CompanyLogo({ domain, company, size = 38 }: Props) {
     .toLowerCase();
 
   const [failed, setFailed] = useState(!cleanDomain || !cleanDomain.includes("."));
+  const [loaded, setLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const tint = getTint(company);
   const iconSize = Math.max(16, size - 10);
 
   useEffect(() => {
+    setLoaded(false);
+    setFailed(!cleanDomain || !cleanDomain.includes("."));
     const img = imgRef.current;
-    if (img && img.complete && (img.naturalWidth < 16 || img.naturalHeight < 16)) {
-      setFailed(true);
+    if (img && img.complete) {
+      if (img.naturalWidth >= 16 && img.naturalHeight >= 16) {
+        setLoaded(true);
+      } else {
+        setFailed(true);
+      }
     }
   }, [cleanDomain]);
 
@@ -122,7 +129,33 @@ export default function CompanyLogo({ domain, company, size = 38 }: Props) {
   }
 
   return (
-    <div className="company-logo-box" style={{ width: size, height: size }} aria-hidden="true">
+    <div
+      className="company-logo-box"
+      style={{
+        width: size,
+        height: size,
+        position: "relative",
+        background: loaded ? undefined : tint.bg,
+        color: loaded ? undefined : tint.fg,
+      }}
+      aria-hidden="true"
+    >
+      {!loaded && (
+        <span
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontWeight: 700,
+            fontSize: Math.round(size * 0.34),
+            pointerEvents: "none",
+          }}
+        >
+          {getInitials(company)}
+        </span>
+      )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         ref={imgRef}
@@ -136,6 +169,8 @@ export default function CompanyLogo({ domain, company, size = 38 }: Props) {
           const img = e.currentTarget;
           if (img.naturalWidth < 16 || img.naturalHeight < 16) {
             setFailed(true);
+          } else {
+            setLoaded(true);
           }
         }}
         style={{
@@ -144,6 +179,8 @@ export default function CompanyLogo({ domain, company, size = 38 }: Props) {
           objectFit: "contain",
           borderRadius: 4,
           display: "block",
+          opacity: loaded ? 1 : 0,
+          transition: "opacity 0.14s ease",
         }}
       />
     </div>

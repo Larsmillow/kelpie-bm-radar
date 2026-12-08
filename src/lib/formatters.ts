@@ -84,6 +84,59 @@ export function localizeSector(raw: string): string {
   return "Онлайн-сервис";
 }
 
+import { BusinessModelCard } from "@/types/radar";
+
+export const HEURISTIC_DISCLAIMER =
+  "Индекс запуска и диапазон дней — сравнительная эвристика на основе сложности MVP и цикла сделки, а не статистический прогноз. Итоговый срок зависит от канала продаж и платежной инфраструктуры (Stripe / приём оплат).";
+
+export const AI_VERDICT_BADGE = "AI-анализ (требует проверки)";
+
+export const K5_UNVERIFIED_NOTE =
+  "Публичная оценка/ARR не подтверждены автоматически — требуется ручная проверка К5";
+
 export function formatValuationShort(raw: string): string {
   return (raw || "").split("(")[0].trim();
+}
+
+export function getConfidenceTierShort(confidence: number): "Высокая" | "Средняя" | "Низкая" {
+  if (confidence >= 85) return "Высокая";
+  if (confidence >= 70) return "Средняя";
+  return "Низкая";
+}
+
+export function formatConfidenceTier(confidence: number): string {
+  if (confidence >= 85) return "Высокая (≥85%)";
+  if (confidence >= 70) return "Средняя (70–84%)";
+  return "Низкая (<70%)";
+}
+
+export function getConfidenceTone(confidence: number): "pass" | "warn" | "fail" {
+  if (confidence >= 85) return "pass";
+  if (confidence >= 70) return "warn";
+  return "fail";
+}
+
+export function getFalsificationTrigger(
+  model: Pick<
+    BusinessModelCard,
+    | "falsificationTrigger"
+    | "passedAll"
+    | "rejectedCodes"
+    | "requiresEnterpriseSales"
+    | "usesPaymentSplit"
+  >
+): string {
+  if (model.falsificationTrigger && model.falsificationTrigger.trim()) {
+    return model.falsificationTrigger.trim();
+  }
+  if (!model.passedAll) {
+    return `Вердикт пересматривается, если модель полностью устранит барьеры по критериям (${model.rejectedCodes.join(", ") || "К1–К5"}) без лицензий, хранения денег и гео-привязки к СНГ.`;
+  }
+  if (model.usesPaymentSplit) {
+    return "Если платёжный провайдер (Stripe Connect) потребует прямую лицензию/KYC эскроу или заморозит выплаты при первых транзакциях.";
+  }
+  if (model.requiresEnterpriseSales) {
+    return "Если B2B-клиенты откажутся от короткого платного пилота и потребуют годовой договор с аудитом безопасности SOC 2 на старте.";
+  }
+  return "Если для первых продаж потребуются прямые договоры с регулятором/банками или стоимость привлечения превысит 3 месяца подписки.";
 }

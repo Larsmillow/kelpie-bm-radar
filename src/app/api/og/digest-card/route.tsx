@@ -6,8 +6,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const response = createDigestCardResponse();
-    response.headers.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+    const response = await createDigestCardResponse();
+    response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (err) {
     return NextResponse.json(

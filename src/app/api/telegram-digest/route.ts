@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDigestPortfolio } from "@/lib/og-cards";
+import { getDigestPortfolioAsync } from "@/lib/og-cards";
 import { checkAdminTokenIfConfigured, consumeRateLimit, getRequestClientIp } from "@/lib/rate-limit";
+import { getRecentDigestModelIds, getStorageStatus } from "@/lib/serverStore";
 import {
   buildBriefingCaption,
   dispatchDailyDigest,
@@ -34,7 +35,9 @@ function getCooldownRemainingSec(ip: string): number {
 
 export async function GET(req: NextRequest) {
   const status = getTelegramConfigStatus();
-  const portfolio = getDigestPortfolio();
+  const recentIds = await getRecentDigestModelIds();
+  const portfolio = await getDigestPortfolioAsync(recentIds);
+  const storage = getStorageStatus();
   const appUrl = resolveAppUrl(req.nextUrl.origin);
   const sampleCaption = buildBriefingCaption(
     appUrl,
@@ -64,6 +67,8 @@ export async function GET(req: NextRequest) {
     captionParsedLength: measureParsedCaptionLength(sampleCaption),
     previewCardUrl: "/api/og/digest-card",
     cooldownRemainingSec: getCooldownRemainingSec(ip),
+    storage,
+    recentSentCount: recentIds.length,
   });
 }
 

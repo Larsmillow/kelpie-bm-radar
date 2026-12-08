@@ -72,9 +72,19 @@ export interface BusinessModelCard {
   scoreBreakdown: ScoreBreakdown;
   baseProbability90d: number; // 5..95
   whyThisRank: string;
+  falsificationTrigger?: string;
   blueprint90d?: LaunchBlueprint90d;
   isLiveScanned?: boolean;
   isHeuristicFallback?: boolean;
+}
+
+export interface DiscoveryFunnelStats {
+  rawScanned: number;
+  screened: number;
+  passed: number;
+  rejected: number;
+  updatedAt: string;
+  sourcesLabel?: string;
 }
 
 export interface StrategyConfig {
