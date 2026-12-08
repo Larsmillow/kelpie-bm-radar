@@ -43,13 +43,13 @@ export default function VentureRadarMap({ models, onSelectModel }: Props) {
     sortedDesc.find((m) => m.id === hoveredId) || sortedDesc[0] || null;
 
   // Strike Zone: X >= 75% AND Y >= $700M
-  const szX = mapX(75);
+  const szX = mapX(65);
   const szY = PAD_T;
   const szW = PAD_L + PLOT_W - szX;
   const szH = mapY(700) - PAD_T;
 
   const strikeZoneCount = sortedDesc.filter(
-    (m) => m.adjustedProbability90d >= 75 && m.valuationOrderUsdM >= 700
+    (m) => m.adjustedProbability90d >= 65 && m.valuationOrderUsdM >= 700
   ).length;
 
   const xTicks = [45, 55, 65, 75, 85, 95];
@@ -161,7 +161,7 @@ export default function VentureRadarMap({ models, onSelectModel }: Props) {
 
           {/* Axis Labels */}
           <text x={PAD_L + PLOT_W / 2} y={H - 2} textAnchor="middle" className="radar-axis-title">
-            Шанс запуска и 1-й оплаты за 90 дней (%) →
+            Индекс готовности запуска за 90 дней (0–100) →
           </text>
           <text
             x={16}
@@ -236,12 +236,12 @@ export default function VentureRadarMap({ models, onSelectModel }: Props) {
       {activeModel && (
         <div className="radar-readout" onClick={() => onSelectModel(activeModel.id)}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <span className="rank-pill top1">#{activeModel.rankFromTop} {activeModel.exampleCompany}</span>
+            <span className="rank-pill top1">№ {activeModel.rankFromTop} {activeModel.exampleCompany}</span>
             <strong style={{ fontSize: 13 }}>{activeModel.name}</strong>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <span className="badge badge-pass mono">
-              {activeModel.adjustedProbability90d}% · ~{activeModel.estimatedDaysToFirstPay} дн.
+              Индекс {activeModel.adjustedProbability90d} · {activeModel.estimatedDaysRange}
             </span>
             <span className="badge mono">{activeModel.companyValuation.split("(")[0].trim()}</span>
             <span className="badge">{activeModel.teamFitLabel}</span>

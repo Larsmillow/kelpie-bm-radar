@@ -31,7 +31,13 @@ export interface LaunchBlueprint90d {
   defaultPaidConvPct: number;
 }
 
-export type RevenueTypeTag = "b2b_saas" | "usage_based" | "non_custodial_split" | "one_off" | "financial_risk";
+export type RevenueTypeTag =
+  | "b2b_saas"
+  | "usage_based"
+  | "non_custodial_split"
+  | "d2c_sub"
+  | "one_off"
+  | "financial_risk";
 
 export interface BusinessModelCard {
   id: string;
@@ -68,6 +74,7 @@ export interface BusinessModelCard {
   whyThisRank: string;
   blueprint90d?: LaunchBlueprint90d;
   isLiveScanned?: boolean;
+  isHeuristicFallback?: boolean;
 }
 
 export interface StrategyConfig {

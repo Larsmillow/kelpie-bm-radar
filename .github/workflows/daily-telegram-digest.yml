@@ -1,0 +1,49 @@
+name: Daily Telegram Morning Digest (09:00 MSK)
+
+on:
+  schedule:
+    # 06:00 UTC = 09:00 MSK (UTC+3) daily
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      with_top3:
+        description: "Отправить следом 3 тихие карточки лидеров Топ-3"
+        type: boolean
+        default: true
+
+jobs:
+  send-digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Venture Radar daily Telegram digest
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          WITH_TOP3: ${{ github.event.inputs.with_top3 != '' && github.event.inputs.with_top3 || 'true' }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "Error: APP_URL secret is not configured in GitHub repository secrets."
+            exit 1
+          fi
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Error: CRON_SECRET secret is not configured in GitHub repository secrets."
+            exit 1
+          fi
+
+          TARGET_URL="${APP_URL%/}/api/cron/daily-digest?withTop3=${WITH_TOP3}"
+          echo "Calling POST ${TARGET_URL}"
+
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "${TARGET_URL}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json")
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+
+          echo "HTTP ${HTTP_CODE}"
+          echo "${BODY}"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            exit 1
+          fi

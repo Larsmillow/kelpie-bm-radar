@@ -42,24 +42,35 @@ export interface OwnerRejection {
   createdAt: string;
 }
 
-export interface MonteCarloOutcome {
-  fastWindowLabel: string; // e.g. "14–28 дн."
-  fastPct: number;         // e.g. 64
-  midWindowLabel: string;  // e.g. "29–60 дн."
-  midPct: number;          // e.g. 24
-  failPct: number;         // e.g. 12
+export interface BudgetBreakdown {
+  baseStack: number;
+  prototypeApi: number;
+  acquisition: number;
+  complianceSales: number;
+}
+
+export interface DaysFactors {
+  mvpBuildDays: number;
+  salesCycleDays: number;
+  frictionDays: number;
 }
 
 export interface EvaluatedModel extends BusinessModelCard {
   effectivePassed: boolean;
   dynamicRejectCodes: string[];
+  /** Индекс 90 дн. (0–100, рабочий потолок 78–84) */
   adjustedProbability90d: number;
+  /** Среднее значение расчётного диапазона дней (для сортировки и фильтров) */
   estimatedDaysToFirstPay: number;
+  estimatedDaysMin: number;
+  estimatedDaysMax: number;
+  estimatedDaysRange: string;
+  daysFactors: DaysFactors;
   minBudgetUsd: number;
+  budgetBreakdown: BudgetBreakdown;
   capitalLightLabel: string;
   teamFitLabel: "Соло" | "B2B-сейлз";
   averageConfidence: number;
-  monteCarlo: MonteCarloOutcome;
   ownerDismissed?: OwnerRejection;
   antipatternWarning?: string;
   rankFromTop?: number;
@@ -77,28 +88,46 @@ export function computeAverageConfidence(card: BusinessModelCard): number {
   return Math.round(sum / 5);
 }
 
-export function computeMonteCarloOutcome(
-  prob90d: number,
-  estDays: number,
-  requiresSales: boolean
-): MonteCarloOutcome {
-  // Deterministic 500-run seeded Monte Carlo approximation anchored to model risk profile
-  const failPct = Math.max(6, Math.min(72, Math.round(100 - prob90d * 0.96)));
-  const successTotal = 100 - failPct;
-  const fastShare = requiresSales ? 0.52 : 0.72;
-  const fastPct = Math.max(10, Math.round(successTotal * fastShare));
-  const midPct = Math.max(4, 100 - failPct - fastPct);
+/**
+ * 4-факторный расчёт бюджета 90-дневного теста:
+ * 1) Базовый стек ($300)
+ * 2) Сложность прототипа / API (+$200..$900)
+ * 3) Привлечение первых 50–100 лидов (+$200..$1200)
+ * 4) Комплаенс / сплит-биллинг / B2B-сейлз (+$0 для чистого self-serve или +$400..$1800)
+ */
+export function computeBudgetBreakdown(
+  m: BusinessModelCard,
+  teamSetup: StrategyConfig["teamSetup"]
+): BudgetBreakdown {
+  const baseStack = 300;
+  const sb = m.scoreBreakdown;
 
-  const dMin = Math.max(11, estDays - 9);
-  const dMid = Math.min(68, estDays + 7);
-  const dMax = Math.min(90, dMid + 24);
+  let prototypeApi = 200;
+  if (sb.mvpSpeed <= 15) prototypeApi = 900;
+  else if (sb.mvpSpeed <= 18) prototypeApi = 600;
+  else if (sb.mvpSpeed <= 20) prototypeApi = 400;
+
+  let acquisition = 200;
+  if (sb.acquisitionEase <= 11) acquisition = 1200;
+  else if (sb.acquisitionEase <= 14) acquisition = 750;
+  else if (sb.acquisitionEase <= 17) acquisition = 400;
+
+  let complianceSales = 0;
+  if (sb.lowComplianceFriction <= 12) complianceSales += 400;
+  if (m.usesPaymentSplit) complianceSales += 400;
+  if (m.highUsCompliance) complianceSales += 600;
+  if (m.requiresEnterpriseSales) {
+    complianceSales += teamSetup === "solo_self_serve" ? 1300 : 850;
+  }
+  if (complianceSales > 0) {
+    complianceSales = Math.max(400, Math.min(1800, Math.round(complianceSales / 50) * 50));
+  }
 
   return {
-    fastWindowLabel: `${dMin}–${dMid} дн.`,
-    fastPct,
-    midWindowLabel: `${dMid + 1}–${dMax} дн.`,
-    midPct,
-    failPct,
+    baseStack,
+    prototypeApi,
+    acquisition,
+    complianceSales,
   };
 }
 
@@ -106,16 +135,47 @@ export function computeMinBudgetUsd(
   m: BusinessModelCard,
   teamSetup: StrategyConfig["teamSetup"]
 ): number {
-  let budget = 250; // domain + hosting + basic AI/outreach tools
-  if (m.scoreBreakdown.mvpSpeed <= 14) budget += 650;
-  else if (m.scoreBreakdown.mvpSpeed <= 18) budget += 300;
+  const bd = computeBudgetBreakdown(m, teamSetup);
+  return bd.baseStack + bd.prototypeApi + bd.acquisition + bd.complianceSales;
+}
 
-  if (m.requiresEnterpriseSales) budget += teamSetup === "solo_self_serve" ? 1800 : 1100;
-  if (m.highUsCompliance) budget += 900;
-  if (m.usesPaymentSplit) budget += 250;
-  if (m.scoreBreakdown.acquisitionEase <= 12) budget += 550;
+/**
+ * Независимая оценка срока до первой оплаты на базе сложности MVP,
+ * цикла сделки и регуляторно-сейлзовых задержек (диапазон в днях).
+ */
+export function computeDaysEstimate(
+  m: BusinessModelCard,
+  teamSetup: StrategyConfig["teamSetup"]
+): { min: number; max: number; mid: number; rangeLabel: string; factors: DaysFactors } {
+  const sb = m.scoreBreakdown;
+  const mvpBuildDays = Math.max(8, Math.round(7 + (25 - sb.mvpSpeed) * 1.45));
+  const salesCycleDays = Math.max(10, Math.round(8 + (25 - sb.timeToFirstDollar) * 1.95));
 
-  return Math.round(budget / 50) * 50;
+  let frictionDays = 0;
+  if (sb.lowComplianceFriction <= 11) frictionDays += 4;
+  if (m.usesPaymentSplit) frictionDays += 5;
+  if (m.highUsCompliance) frictionDays += 7;
+  if (m.requiresEnterpriseSales) {
+    frictionDays += teamSetup === "solo_self_serve" ? 17 : 8;
+  }
+
+  const rawMin = mvpBuildDays + salesCycleDays + frictionDays;
+  const min = Math.max(20, Math.min(72, rawMin));
+  const spread = m.requiresEnterpriseSales ? 18 : sb.mvpSpeed <= 17 ? 14 : 12;
+  const max = Math.min(89, min + spread);
+  const mid = Math.round((min + max) / 2);
+
+  return {
+    min,
+    max,
+    mid,
+    rangeLabel: `${min}–${max} дн.`,
+    factors: {
+      mvpBuildDays,
+      salesCycleDays,
+      frictionDays,
+    },
+  };
 }
 
 function detectAntipattern(
@@ -126,7 +186,9 @@ function detectAntipattern(
   const others = rejections.filter((r) => r.modelId !== m.id);
   if (!others.length) return undefined;
 
-  const salesKills = others.filter((r) => r.reason === "needs_sales" || (r.requiresEnterpriseSales && m.requiresEnterpriseSales));
+  const salesKills = others.filter(
+    (r) => r.reason === "needs_sales" || (r.requiresEnterpriseSales && m.requiresEnterpriseSales)
+  );
   if (m.requiresEnterpriseSales && salesKills.length >= 1) {
     return `Антипаттерн: похоже на «${salesKills[0].company}», которую вы отклонили (${REJECTION_REASON_LABELS[salesKills[0].reason]})`;
   }
@@ -191,35 +253,47 @@ export function evaluatePortfolio(
       20 * w.acquisitionEase +
       30 * w.lowFriction;
 
-    let pct = maxPossible > 0 ? Math.round((rawWeighted / maxPossible) * 100) : m.baseProbability90d;
+    const normalized = maxPossible > 0 ? (rawWeighted / maxPossible) * 100 : m.baseProbability90d;
+
+    // Реалистичный индекс готовности 90 дн. (0–100) с рабочим потолком ~78–84
+    let indexScore = Math.round(normalized * 0.9);
 
     if (m.requiresEnterpriseSales) {
-      pct += strategy.teamSetup === "solo_self_serve" ? -8 : +6;
-    } else if (strategy.teamSetup === "solo_self_serve" && sb.timeToFirstDollar >= 21) {
-      pct += 2;
+      indexScore += strategy.teamSetup === "solo_self_serve" ? -9 : +5;
+    } else if (strategy.teamSetup === "solo_self_serve" && sb.timeToFirstDollar >= 22) {
+      indexScore += 2;
     }
 
     if (m.highUsCompliance) {
-      pct += strategy.launchRegion === "global_us_eu" ? -4 : +4;
+      indexScore += strategy.launchRegion === "global_us_eu" ? -5 : +3;
     }
 
     if (m.usesPaymentSplit) {
-      pct -= 3;
+      indexScore -= 4;
     }
 
-    pct = Math.max(5, Math.min(94, pct));
+    if (sb.mvpSpeed <= 16) {
+      indexScore -= 3;
+    }
 
-    const effectiveProb = effectivePassed ? pct : Math.min(35, m.baseProbability90d);
-    const rawDays = Math.round(108 - effectiveProb * 0.92) + (m.requiresEnterpriseSales ? 14 : 0);
-    const estimatedDaysToFirstPay = Math.max(16, Math.min(89, rawDays));
-    const minBudgetUsd = computeMinBudgetUsd(m, strategy.teamSetup);
+    if (m.isHeuristicFallback) {
+      indexScore = Math.min(58, indexScore);
+    }
+
+    indexScore = Math.max(8, Math.min(84, indexScore));
+
+    const effectiveIndex = effectivePassed ? indexScore : Math.min(32, m.baseProbability90d);
+    const daysEst = computeDaysEstimate(m, strategy.teamSetup);
+    const budgetBreakdown = computeBudgetBreakdown(m, strategy.teamSetup);
+    const minBudgetUsd =
+      budgetBreakdown.baseStack +
+      budgetBreakdown.prototypeApi +
+      budgetBreakdown.acquisition +
+      budgetBreakdown.complianceSales;
+
     const teamFitLabel: "Соло" | "B2B-сейлз" = m.requiresEnterpriseSales ? "B2B-сейлз" : "Соло";
     const capitalLightLabel =
-      minBudgetUsd <= 400
-        ? "Ultra-Light"
-        : minBudgetUsd <= 1100
-        ? "Lean"
-        : "Cap-Heavy";
+      minBudgetUsd <= 950 ? "Ultra-Light" : minBudgetUsd <= 1800 ? "Lean" : "Cap-Heavy";
 
     const ownerDismissed = rejectionMap.get(m.id);
     const antipatternWarning = ownerDismissed ? undefined : detectAntipattern(m, ownerRejections);
@@ -228,13 +302,17 @@ export function evaluatePortfolio(
       ...m,
       effectivePassed,
       dynamicRejectCodes: dynamicCodes,
-      adjustedProbability90d: effectiveProb,
-      estimatedDaysToFirstPay,
+      adjustedProbability90d: effectiveIndex,
+      estimatedDaysToFirstPay: daysEst.mid,
+      estimatedDaysMin: daysEst.min,
+      estimatedDaysMax: daysEst.max,
+      estimatedDaysRange: daysEst.rangeLabel,
+      daysFactors: daysEst.factors,
       minBudgetUsd,
+      budgetBreakdown,
       capitalLightLabel,
       teamFitLabel,
       averageConfidence: avgConf,
-      monteCarlo: computeMonteCarloOutcome(effectiveProb, estimatedDaysToFirstPay, Boolean(m.requiresEnterpriseSales)),
       ownerDismissed,
       antipatternWarning,
     };
@@ -243,12 +321,14 @@ export function evaluatePortfolio(
   const passedDesc = evaluated
     .filter((m) => m.effectivePassed)
     .sort((a, b) => {
-      // Keep owner-dismissed models gently at bottom when ranking from top
       if (Boolean(a.ownerDismissed) !== Boolean(b.ownerDismissed)) {
         return a.ownerDismissed ? 1 : -1;
       }
       if (b.adjustedProbability90d !== a.adjustedProbability90d) {
         return b.adjustedProbability90d - a.adjustedProbability90d;
+      }
+      if (a.estimatedDaysToFirstPay !== b.estimatedDaysToFirstPay) {
+        return a.estimatedDaysToFirstPay - b.estimatedDaysToFirstPay;
       }
       return b.averageConfidence - a.averageConfidence;
     });
@@ -260,9 +340,7 @@ export function evaluatePortfolio(
   });
 
   const passedRanked =
-    strategy.sortDirection === "weak_to_strong"
-      ? [...passedDesc].reverse()
-      : passedDesc;
+    strategy.sortDirection === "weak_to_strong" ? [...passedDesc].reverse() : passedDesc;
 
   const rejectedList = evaluated.filter((m) => !m.effectivePassed);
 

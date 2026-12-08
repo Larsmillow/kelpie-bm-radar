@@ -1,10 +1,32 @@
 import type { Metadata } from "next";
+import { JetBrains_Mono, Manrope, Onest } from "next/font/google";
 import "./globals.css";
 
+const manrope = Manrope({
+  subsets: ["cyrillic", "latin"],
+  weight: ["600", "700", "800"],
+  variable: "--font-manrope",
+  display: "swap",
+});
+
+const onest = Onest({
+  subsets: ["cyrillic", "latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-onest",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["cyrillic", "latin"],
+  weight: ["500", "600"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Venture Radar — Мониторинг и скоринг бизнес-моделей",
+  title: "Venture Radar — Отбор и запуск глобальных бизнес-моделей",
   description:
-    "Автоматизированная система поиска, проверки по 5 критериям собственника и ранжирования глобальных бизнес-моделей по вероятности запуска и получения первой оплаты за 90 дней.",
+    "Система отбора зарубежных бизнес-моделей по 5 критериям и оценки шанса первой оплаты за 90 дней.",
 };
 
 export default function RootLayout({
@@ -13,7 +35,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ru">
+    <html
+      lang="ru"
+      data-theme="light"
+      className={`${manrope.variable} ${onest.variable} ${jetbrainsMono.variable}`}
+    >
       <body>{children}</body>
     </html>
   );

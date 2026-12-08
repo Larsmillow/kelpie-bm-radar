@@ -352,12 +352,13 @@ function sanitizeCard(
   fallbackSourceUrl: string,
   fallbackSourceTitle: string,
   fallbackSourceDate: string,
-  discoverySource: string
+  discoverySource: string,
+  meta?: { isHeuristicFallback?: boolean; sourceVerifiedHttp?: boolean }
 ): BusinessModelCard {
   const cObj = (raw.criteria || {}) as Record<string, Record<string, unknown>>;
   const mkCrit = (k: string, defNote: string) => ({
     passed: Boolean(cObj[k]?.passed ?? true),
-    confidence: Math.max(55, Math.min(99, Number(cObj[k]?.confidence) || 85)),
+    confidence: Math.max(55, Math.min(95, Number(cObj[k]?.confidence) || 82)),
     note: String(cObj[k]?.note || defNote),
   });
 
@@ -442,7 +443,7 @@ function sanitizeCard(
     sourceTitle: String(raw.sourceTitle || fallbackSourceTitle),
     sourceUrl: String(fallbackSourceUrl || raw.sourceUrl || compUrl),
     sourceDate: String(raw.sourceDate || fallbackSourceDate).slice(0, 10),
-    sourceVerifiedHttp: true,
+    sourceVerifiedHttp: Boolean(meta?.sourceVerifiedHttp),
     discoverySource,
     criteria,
     geoExcluded,
@@ -453,10 +454,12 @@ function sanitizeCard(
       : String(raw.primaryRejectReason || `Не пройдены критерии: ${rejectedCodes.join(", ")}`),
     edgeCaseNote: raw.edgeCaseNote ? String(raw.edgeCaseNote) : undefined,
     scoreBreakdown,
-    baseProbability90d: passedAll ? baseProbability90d : Math.min(30, baseProbability90d),
+    baseProbability90d: passedAll
+      ? Math.min(84, Math.round(baseProbability90d * 0.9))
+      : Math.min(28, baseProbability90d),
     whyThisRank: String(
       raw.whyThisRank ||
-        "Оценка рассчитана по скорости сборки MVP, простоте получения первой карточной оплаты и отсутствию регуляторных барьеров."
+        "Индекс рассчитан по скорости сборки MVP, простоте получения первой карточной оплаты и отсутствию регуляторных барьеров."
     ),
     blueprint90d: passedAll
       ? {
@@ -476,6 +479,7 @@ function sanitizeCard(
         }
       : undefined,
     isLiveScanned: true,
+    isHeuristicFallback: Boolean(meta?.isHeuristicFallback),
   };
 }
 
@@ -598,20 +602,24 @@ export async function scanSingleQuery(
   const llmJson = await callLlmJson(contextPayload);
 
   if (llmJson) {
-    telemetryLog.push("Структурный аудит 5 критериев и расчёт 90-дневного скоринга завершены");
+    telemetryLog.push("Структурный аудит 5 критериев и расчёт индекса 90 дней завершены");
     const card = sanitizeCard(
       llmJson,
       verifiedCompanyUrl,
       verifiedSourceUrl,
       verifiedSourceTitle,
       verifiedSourceDate,
-      matchedYc ? "Реестр YC + телеметрия сайта" : "Открытые источники + пресс-индекс"
+      matchedYc ? "Реестр YC + телеметрия сайта" : "Открытые источники + пресс-индекс",
+      {
+        isHeuristicFallback: false,
+        sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc),
+      }
     );
     return { card, telemetryLog };
   }
 
-  // 5. Deterministic fallback if external LLM is unreachable
-  telemetryLog.push("Анализ выполнен по базовой матрице правил (резервный контур)");
+  // 5. Deterministic fallback if external LLM is unreachable (explicitly flagged with low 55-65% confidence)
+  telemetryLog.push("Внешняя LLM недоступна — применена резервная эвристика без LLM (уверенность 55–65%)");
   const combinedLow = `${qClean} ${matchedYc?.long_description || ""} ${matchedYc?.industries?.join(" ") || ""} ${siteInfo?.title || ""} ${siteInfo?.description || ""}`.toLowerCase();
   const isCis = CIS_KEYWORDS.some((k) => combinedLow.includes(k));
   const isTradingGov = /trading|forex|crypto exchange|brokerage|govtech|municipality|трейдинг|форекс|госзакуп|госсервис/i.test(combinedLow);
@@ -648,43 +656,45 @@ export async function scanSingleQuery(
     criteria: {
       c1_legal_online: {
         passed: !isLicensed,
-        confidence: 84,
+        confidence: 58,
         note: isLicensed
-          ? "Обнаружены признаки регулируемой деятельности / лицензирования до первой оплаты."
-          : "Онлайн-модель без признаков обязательного гослицензирования на старте.",
+          ? "Эвристика: обнаружены слова-маркеры лицензируемой деятельности (требует ручной проверки)."
+          : "Эвристика: явных триггеров лицензирования в тексте не найдено (нужна ручная проверка).",
       },
       c2_recurring: {
         passed: !isOneOff,
-        confidence: 88,
-        note: isOneOff ? "Разовая транзакционная продажа." : "Подписная или регулярная операционная выручка.",
+        confidence: 62,
+        note: isOneOff ? "Эвристика: разовая продажа." : "Эвристика: вероятна подписная или регулярная выручка.",
       },
       c3_no_custody_credit_ins: {
         passed: !isCreditInsCustody,
-        confidence: 86,
+        confidence: 56,
         note: isCreditInsCustody
-          ? "Присутствует кредитный/страховой риск или хранение средств клиентов."
-          : "Прямой биллинг за софт без хранения чужих денег.",
+          ? "Эвристика: обнаружены признаки кредита, страховки или хранения денег."
+          : "Эвристика: прямой софт без явных признаков кастодиалки (требует ручной проверки).",
       },
       c4_no_trading_gov: {
         passed: !isTradingGov,
-        confidence: 92,
-        note: isTradingGov ? "Связано с трейдингом или госсектором." : "Коммерческий негосударственный сегмент.",
+        confidence: 64,
+        note: isTradingGov ? "Эвристика: похоже на трейдинг или госсектор." : "Эвристика: коммерческий негосударственный сегмент.",
       },
       c5_proven_300m: {
         passed: has300m,
-        confidence: matchedYc ? 95 : 72,
+        confidence: matchedYc ? 65 : 55,
         note: matchedYc
-          ? `${matchedYc.name} входит в официальный рейтинг крупнейших компаний Y Combinator ($300M+).`
-          : "Оценка ниши по открытым источникам требует проверки ближайшего публичного аналога.",
+          ? `${matchedYc.name} найдена в списке Y Combinator Top Companies (масштаб подтверждён каталогом).`
+          : "Эвристика без LLM: масштаб $300M+ не подтверждён — проверьте вручную.",
       },
     },
     scoreBreakdown: {
-      mvpSpeed: 19,
-      timeToFirstDollar: 18,
-      acquisitionEase: 14,
-      lowComplianceFriction: isLicensed ? 2 : 13,
-      entryWindow: 10,
+      mvpSpeed: 13,
+      timeToFirstDollar: 12,
+      acquisitionEase: 10,
+      lowComplianceFriction: isLicensed ? 2 : 9,
+      entryWindow: 7,
     },
+    whyThisRank:
+      "Оценка эвристикой (без LLM): баллы и уверенность 55–65% занижены до ручной верификации модели.",
   };
 
   const card = sanitizeCard(
@@ -693,7 +703,11 @@ export async function scanSingleQuery(
     verifiedSourceUrl,
     verifiedSourceTitle,
     verifiedSourceDate,
-    "Открытые источники (базовая матрица правил)"
+    "Оценка эвристикой (без LLM)",
+    {
+      isHeuristicFallback: true,
+      sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc),
+    }
   );
   return { card, telemetryLog };
 }

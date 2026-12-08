@@ -108,24 +108,25 @@ export default function LiveScannerModal({
   return (
     <div className="backdrop backdrop-center" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--surface-alt)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 700, fontSize: 15 }}>
-            <VentureRadarLogo size={24} /> Живой сканер бизнес-моделей в открытом интернете
+        <div className="scan-modal-head">
+          <div style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 600, fontSize: 15, letterSpacing: "-0.015em", minWidth: 0 }}>
+            <VentureRadarLogo size={24} />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>Сканер бизнес-моделей</span>
           </div>
           <button type="button" className="btn btn-sm" onClick={onClose} disabled={loading}>
             Закрыть
           </button>
         </div>
 
-        <div style={{ padding: "16px 20px" }}>
-          <div className="seg-group" style={{ marginBottom: 14, width: "100%", display: "grid", gridTemplateColumns: "1fr 1fr" }}>
+        <div className="scan-modal-body">
+          <div className="seg-group scan-mode-switch">
             <button
               type="button"
               className={`seg-btn ${mode === "single" ? "active" : ""}`}
               onClick={() => setMode("single")}
               disabled={loading}
             >
-              Проверить компанию / URL / нишу
+              Проверить URL / нишу
             </button>
             <button
               type="button"
@@ -133,16 +134,16 @@ export default function LiveScannerModal({
               onClick={() => setMode("batch")}
               disabled={loading}
             >
-              Авто-поиск новых моделей в сети
+              Авто-поиск моделей
             </button>
           </div>
 
           {mode === "single" ? (
             <form onSubmit={handleSingleScan}>
-              <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--ink-secondary)", marginBottom: 6 }}>
-                Введите сайт стартапа, название зарубежной компании или описание бизнес-модели:
+              <label style={{ display: "block", fontSize: 12.5, fontWeight: 500, color: "var(--ink-secondary)", marginBottom: 8 }}>
+                Введите сайт стартапа, название зарубежной компании или описание модели:
               </label>
-              <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+              <div className="scan-form-row">
                 <div className="search-box">
                   <IconSearch size={15} />
                   <input
@@ -150,26 +151,30 @@ export default function LiveScannerModal({
                     className="search-input"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Например: amplitude.com, Gusto, AI debt collection SaaS..."
+                    placeholder="Например: amplitude.com, Gusto, dental SaaS..."
                     disabled={loading}
                     autoFocus
                   />
                 </div>
-                <button type="submit" className="btn btn-primary" disabled={loading || query.trim().length < 2}>
-                  {loading ? "Сканирую..." : "Проверить по К1–К5"}
+                <button
+                  type="submit"
+                  className="btn btn-primary scan-submit-btn"
+                  disabled={loading || query.trim().length < 2}
+                >
+                  {loading ? "Сканирую..." : "Проверить"}
                 </button>
               </div>
 
               <div style={{ marginBottom: 10 }}>
-                <div style={{ fontSize: 11, color: "var(--ink-muted)", marginBottom: 6 }}>
-                  Быстрые контрольные примеры (включая проверку отсева финтеха и крипты):
+                <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginBottom: 8 }}>
+                  Быстрые контрольные примеры:
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <div className="scan-preset-grid">
                   {PRESET_EXAMPLES.map((ex) => (
                     <button
                       key={ex.query}
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-sm scan-preset-chip"
                       disabled={loading}
                       onClick={() => {
                         setQuery(ex.query);
@@ -184,16 +189,15 @@ export default function LiveScannerModal({
             </form>
           ) : (
             <div>
-              <p style={{ fontSize: 12.5, color: "var(--ink-secondary)", marginBottom: 12 }}>
-                Радар обращается к открытому глобальному реестру <strong>Y Combinator Top Companies ($300M+)</strong> и новостному индексу <strong>HN / TechCrunch</strong>, отбирает ещё не прогнанные зарубежные компании, проверяет их сайты и раскладывает на прошедшие и отсеянные.
+              <p style={{ fontSize: 13, color: "var(--ink-secondary)", marginBottom: 14, lineHeight: 1.55 }}>
+                Радар обращается к открытому глобальному реестру <strong>Y Combinator Top Companies ($300M+)</strong> и деловой прессе, отбирает новые зарубежные компании и прогоняет их через критерии К1–К5.
               </p>
-              <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-                Целевой сектор для авто-охоты:
+              <label style={{ display: "block", fontSize: 12.5, fontWeight: 500, marginBottom: 8 }}>
+                Целевой сектор для авто-поиска:
               </label>
-              <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+              <div className="scan-form-row">
                 <select
                   className="select-ctrl"
-                  style={{ flex: 1 }}
                   value={sector}
                   onChange={(e) => setSector(e.target.value)}
                   disabled={loading}
@@ -204,8 +208,13 @@ export default function LiveScannerModal({
                   <option value="health_trap">Healthtech & Bio (стресс-тест лицензий по К1)</option>
                   <option value="all">Все глобальные сектора (кроме СНГ)</option>
                 </select>
-                <button type="button" className="btn btn-primary" onClick={handleBatchDiscover} disabled={loading}>
-                  {loading ? "Идёт поиск..." : "Найти и прогнать пачку"}
+                <button
+                  type="button"
+                  className="btn btn-primary scan-submit-btn"
+                  onClick={handleBatchDiscover}
+                  disabled={loading}
+                >
+                  {loading ? "Идёт поиск..." : "Найти пачку"}
                 </button>
               </div>
             </div>

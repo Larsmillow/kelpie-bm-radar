@@ -15,76 +15,105 @@ import {
   IconBookmark,
   IconCheck,
   IconDownload,
-  IconExternal,
   IconMoon,
   IconPlus,
   IconRadar,
   IconSearch,
-  IconSliders,
   IconSun,
   IconX,
 } from "./Icons";
 import ModelDossierDrawer from "./ModelDossierDrawer";
 import LiveScannerModal from "./LiveScannerModal";
 import MethodologyAuditTab from "./MethodologyAuditTab";
-import VentureRadarMap from "./VentureRadarMap";
+import OrbitalRadarView from "./OrbitalRadarView";
+import SwipeDeckView from "./SwipeDeckView";
 import CompanyLogo from "./CompanyLogo";
 import VentureRadarLogo from "./VentureRadarLogo";
+import KaiAssistantWidget from "./KaiAssistantWidget";
+import RadarCapitalCanvas from "./RadarCapitalCanvas";
 import { formatValuationShort, localizeSector } from "@/lib/formatters";
+import {
+  buildCompactBentoRoute,
+  buildCompareDecisionMemo,
+  extractTargetCheck,
+  formatShortReject,
+} from "@/lib/launch-playbook";
+
+function getMinCriteriaConfidence(m: EvaluatedModel): number {
+  const c = m.criteria;
+  return Math.min(
+    c.c1_legal_online.confidence,
+    c.c2_recurring.confidence,
+    c.c3_no_custody_credit_ins.confidence,
+    c.c4_no_trading_gov.confidence,
+    c.c5_proven_300m.confidence
+  );
+}
+
+function trimClean(raw: string, maxLen: number): string {
+  const clean = (raw || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const sub = clean.slice(0, maxLen - 1);
+  const sep = Math.max(sub.lastIndexOf(","), sub.lastIndexOf(";"), sub.lastIndexOf("("), sub.lastIndexOf(" "));
+  const base = sep > maxLen * 0.45 ? sub.slice(0, sep) : sub;
+  return `${base.replace(/[.,;:—–-\s(]+$/, "")}…`;
+}
+
+function shortSourceLabel(sourceTitle: string): string {
+  const s = (sourceTitle || "").trim();
+  if (s.startsWith("Wikipedia")) return "Wikipedia";
+  if (s.startsWith("Y Combinator")) return "Y Combinator";
+  if (s.startsWith("Официальн")) return "Офиц. страница";
+  return trimClean(s.split("—")[0] || s, 22);
+}
+
+function formatRevenueChip(m: EvaluatedModel): string {
+  const check = extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd);
+  const tagLabel =
+    m.revenueTypeTag === "usage_based"
+      ? "За объём"
+      : m.revenueTypeTag === "non_custodial_split"
+      ? "Комиссия"
+      : m.revenueTypeTag === "d2c_sub" || m.revenueTypeTag === "b2b_saas"
+      ? "Подписка"
+      : "";
+  return tagLabel ? `${tagLabel} · ${check}` : check;
+}
 
 interface Props {
   initialModels: BusinessModelCard[];
 }
+
+type WalletBudget = "any" | "1000" | "2000" | "3000";
+type WalletTeam = "all" | "solo" | "sales";
+type WalletDays = 40 | 60 | 90;
+type PassedViewMode = "top3" | "orbit" | "deck" | "registry";
 
 const STORAGE_CUSTOM = "kelpie_radar_custom_v1";
 const STORAGE_SHORTLIST = "kelpie_radar_shortlist_v1";
 const STORAGE_NOTES = "kelpie_radar_notes_v1";
 const STORAGE_REJECTIONS = "kelpie_radar_owner_rejections_v2";
 
-const CURRENCY_DROPS: Array<{
-  label: string;
-  left: string;
-  size: number;
-  duration: number;
-  delay: number;
-  opacity: number;
-  isPair?: boolean;
-}> = [
-  { label: "$", left: "3%", size: 22, duration: 24, delay: -4, opacity: 0.14 },
-  { label: "EUR/USD", left: "7%", size: 11, duration: 31, delay: -14, opacity: 0.13, isPair: true },
-  { label: "€", left: "13%", size: 20, duration: 27, delay: -9, opacity: 0.13 },
-  { label: "USD/RUB", left: "19%", size: 11, duration: 34, delay: -22, opacity: 0.12, isPair: true },
-  { label: "₽", left: "26%", size: 19, duration: 25, delay: -6, opacity: 0.12 },
-  { label: "EUR/RUB", left: "33%", size: 11, duration: 32, delay: -18, opacity: 0.11, isPair: true },
-  { label: "$", left: "41%", size: 24, duration: 28, delay: -12, opacity: 0.11 },
-  { label: "€", left: "49%", size: 18, duration: 23, delay: -3, opacity: 0.12 },
-  { label: "EUR/USD", left: "56%", size: 11, duration: 35, delay: -26, opacity: 0.12, isPair: true },
-  { label: "₽", left: "63%", size: 21, duration: 26, delay: -15, opacity: 0.12 },
-  { label: "USD/RUB", left: "70%", size: 11, duration: 30, delay: -7, opacity: 0.12, isPair: true },
-  { label: "$", left: "77%", size: 20, duration: 24, delay: -19, opacity: 0.13 },
-  { label: "EUR/RUB", left: "83%", size: 11, duration: 33, delay: -11, opacity: 0.13, isPair: true },
-  { label: "€", left: "89%", size: 23, duration: 25, delay: -2, opacity: 0.14 },
-  { label: "₽", left: "94%", size: 20, duration: 29, delay: -16, opacity: 0.14 },
-  { label: "EUR/USD", left: "91%", size: 10.5, duration: 36, delay: -28, opacity: 0.12, isPair: true },
-  { label: "$", left: "10%", size: 16, duration: 22, delay: -17, opacity: 0.12 },
-  { label: "₽", left: "86%", size: 16, duration: 26, delay: -21, opacity: 0.13 },
-];
-
 export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [customModels, setCustomModels] = useState<BusinessModelCard[]>([]);
-  const [strategy, setStrategy] = useState<StrategyConfig>({
-    ...DEFAULT_STRATEGY,
-    sortDirection: "weak_to_strong", // Literal TZ default (#22 -> #1) with 1-click toggle
-  });
-  const [sortMode, setSortMode] = useState<"tz_asc" | "top_desc" | "capital_light">("tz_asc");
-  const [showStrategy, setShowStrategy] = useState(false);
-  const [passedView, setPassedView] = useState<"table" | "map">("table");
-  const [activeTab, setActiveTab] = useState<"passed" | "rejected" | "compare" | "audit">("passed");
+
+  // Unified Wallet Control Bar Constraints
+  const [budgetLimit, setBudgetLimit] = useState<WalletBudget>("any");
+  const [teamFilter, setTeamFilter] = useState<WalletTeam>("all");
+  const [maxDays, setMaxDays] = useState<WalletDays>(90);
+  const [passedView, setPassedView] = useState<PassedViewMode>("top3");
+
+  // Registry Sorting & Search (only used in Registry mode)
+  const [sortMode, setSortMode] = useState<"top_desc" | "tz_asc" | "capital_light">("top_desc");
   const [search, setSearch] = useState("");
-  const [revFilter, setRevFilter] = useState("all");
+
+  const [activeTab, setActiveTab] = useState<"passed" | "rejected" | "compare" | "audit">("passed");
   const [rejFilter, setRejFilter] = useState("ALL");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusedTopId, setFocusedTopId] = useState<string>("bm-01-missed-call-sms-local");
+  const [calcPopoverOpen, setCalcPopoverOpen] = useState(false);
+  const calcPopoverRef = React.useRef<HTMLDivElement | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [shortlist, setShortlist] = useState<string[]>([
     "bm-01-missed-call-sms-local",
@@ -93,11 +122,11 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [compareIds, setCompareIds] = useState<string[]>([
     "bm-01-missed-call-sms-local",
     "bm-02-ecom-ai-helpdesk",
-    "bm-05-mobile-cmms-maintenance",
   ]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [ownerRejections, setOwnerRejections] = useState<OwnerRejection[]>([]);
   const [dark, setDark] = useState(false);
+  const [scrolledHeader, setScrolledHeader] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string>("");
 
   useEffect(() => {
@@ -119,6 +148,76 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   }, [dark]);
 
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolledHeader(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    setCalcPopoverOpen(false);
+  }, [focusedTopId]);
+
+  useEffect(() => {
+    if (!calcPopoverOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (calcPopoverRef.current && !calcPopoverRef.current.contains(e.target as Node)) {
+        setCalcPopoverOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCalcPopoverOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [calcPopoverOpen]);
+
+  // Deep links from Telegram digest buttons: ?model=<id>, ?m=<rank>, ?view=map, ?tab=audit
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get("view");
+    const tabParam = params.get("tab");
+    const modelParam = params.get("model");
+    const rankParam = params.get("m");
+
+    if (viewParam === "map" || viewParam === "orbit") {
+      setActiveTab("passed");
+      setPassedView("orbit");
+    } else if (viewParam === "deck") {
+      setActiveTab("passed");
+      setPassedView("deck");
+    } else if (viewParam === "registry") {
+      setActiveTab("passed");
+      setPassedView("registry");
+    }
+
+    if (tabParam === "rejected" || tabParam === "compare" || tabParam === "audit") {
+      setActiveTab(tabParam);
+    }
+
+    if (modelParam) {
+      setSelectedId(modelParam);
+    } else if (rankParam) {
+      const rankNum = Number(rankParam);
+      if (Number.isFinite(rankNum) && rankNum >= 1) {
+        const { passedRanked: baseRanked } = evaluatePortfolio(initialModels, {
+          ...DEFAULT_STRATEGY,
+          sortDirection: "strong_to_weak",
+        });
+        const match = baseRanked.find((item) => item.rankFromTop === rankNum) || baseRanked[rankNum - 1];
+        if (match) setSelectedId(match.id);
+      }
+    }
+  }, [initialModels]);
+
   const allModels = useMemo(() => {
     const map = new Map<string, BusinessModelCard>();
     for (const m of initialModels) map.set(m.id, m);
@@ -128,10 +227,11 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
   const effectiveStrategy = useMemo<StrategyConfig>(
     () => ({
-      ...strategy,
-      sortDirection: sortMode === "tz_asc" ? "weak_to_strong" : "strong_to_weak",
+      ...DEFAULT_STRATEGY,
+      teamSetup: teamFilter === "sales" ? "b2b_outbound_team" : "solo_self_serve",
+      sortDirection: "strong_to_weak",
     }),
-    [strategy, sortMode]
+    [teamFilter]
   );
 
   const { passedRanked, rejectedList } = useMemo(
@@ -139,28 +239,86 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     [allModels, effectiveStrategy, ownerRejections]
   );
 
-  const displayPassed = useMemo(() => {
+  // Filter strictly according to the 3 Wallet Constraints (Budget, Team, First Pay Days)
+  const walletFiltered = useMemo(() => {
+    const maxUsd =
+      budgetLimit === "1000" ? 1000 : budgetLimit === "2000" ? 2000 : budgetLimit === "3000" ? 3000 : Infinity;
+
+    return passedRanked.filter((m) => {
+      if (m.minBudgetUsd > maxUsd) return false;
+      if (teamFilter === "solo" && m.teamFitLabel !== "Соло") return false;
+      if (teamFilter === "sales" && m.teamFitLabel !== "B2B-сейлз") return false;
+      if (m.estimatedDaysToFirstPay > maxDays) return false;
+      return true;
+    });
+  }, [passedRanked, budgetLimit, teamFilter, maxDays]);
+
+  const matchingIdSet = useMemo(() => new Set(walletFiltered.map((m) => m.id)), [walletFiltered]);
+
+  const top3Models = useMemo(() => {
+    const active = walletFiltered.filter((m) => !m.ownerDismissed);
+    const pool = active.length ? active : walletFiltered;
+    return pool.slice(0, 3);
+  }, [walletFiltered]);
+
+  const focusedTopModel = useMemo(
+    () => top3Models.find((m) => m.id === focusedTopId) || top3Models[0] || null,
+    [top3Models, focusedTopId]
+  );
+
+  const neighborTopModel = useMemo(() => {
+    if (!focusedTopModel || top3Models.length < 2) return null;
+    const idx = top3Models.findIndex((m) => m.id === focusedTopModel.id);
+    return top3Models[(idx + 1) % top3Models.length] || null;
+  }, [top3Models, focusedTopModel]);
+
+  const secondWaveModels = useMemo(() => {
+    const active = walletFiltered.filter((m) => !m.ownerDismissed);
+    const pool = active.length ? active : walletFiltered;
+    return pool.slice(3, 6);
+  }, [walletFiltered]);
+
+  const showcaseRejected = useMemo(() => {
+    if (!rejectedList.length) return [];
+    const preferredOrder = [
+      (m: EvaluatedModel) =>
+        m.exampleCompany.toLowerCase().includes("polymarket") ||
+        m.exampleCompany.toLowerCase().includes("coinbase") ||
+        m.exampleCompany.toLowerCase().includes("robinhood"),
+      (m: EvaluatedModel) =>
+        m.dynamicRejectCodes.includes("К3") && m.exampleCompany.toLowerCase().includes("deel"),
+      (m: EvaluatedModel) => m.dynamicRejectCodes.includes("ГЕО"),
+    ];
+    const picked: EvaluatedModel[] = [];
+    for (const pred of preferredOrder) {
+      const match = rejectedList.find((m) => !picked.includes(m) && pred(m));
+      if (match) picked.push(match);
+    }
+    for (const m of rejectedList) {
+      if (picked.length >= 3) break;
+      if (!picked.includes(m)) picked.push(m);
+    }
+    return picked.slice(0, 3);
+  }, [rejectedList]);
+
+  const registryRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const filtered = passedRanked.filter((m) => {
-      if (revFilter !== "all" && m.revenueTypeTag !== revFilter) return false;
+    const base = walletFiltered.filter((m) => {
       if (!q) return true;
-      const hay = `${m.name} ${m.exampleCompany} ${m.sector} ${m.targetCustomer} ${m.market}`.toLowerCase();
+      const hay = `${m.name} ${m.exampleCompany} ${m.sector} ${localizeSector(m.sector)} ${m.targetCustomer} ${m.market}`.toLowerCase();
       return hay.includes(q);
     });
+    if (sortMode === "tz_asc") {
+      return [...base].reverse();
+    }
     if (sortMode === "capital_light") {
-      return [...filtered].sort((a, b) => {
+      return [...base].sort((a, b) => {
         if (a.minBudgetUsd !== b.minBudgetUsd) return a.minBudgetUsd - b.minBudgetUsd;
         return b.adjustedProbability90d - a.adjustedProbability90d;
       });
     }
-    return filtered;
-  }, [passedRanked, search, revFilter, sortMode]);
-
-  const topLeader = useMemo(() => {
-    const active = passedRanked.filter((m) => !m.ownerDismissed);
-    const pool = active.length ? active : passedRanked;
-    return [...pool].sort((a, b) => (a.rankFromTop || 99) - (b.rankFromTop || 99))[0] || null;
-  }, [passedRanked]);
+    return base;
+  }, [walletFiltered, search, sortMode]);
 
   const allEvaluatedMap = useMemo(() => {
     const map = new Map<string, EvaluatedModel>();
@@ -196,6 +354,14 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         localStorage.setItem(STORAGE_SHORTLIST, JSON.stringify(next));
       } catch {}
       return next;
+    });
+  }
+
+  function addFinalist(id: string) {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev;
+      if (prev.length >= 4) return [...prev.slice(1), id];
+      return [...prev, id];
     });
   }
 
@@ -237,7 +403,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       return next;
     });
     setBannerMsg(
-      `Запомнил ваш отказ по «${model.exampleCompany}» (${REJECTION_REASON_LABELS[reason]}) — похожие модели теперь подсвечиваются как антипаттерн.`
+      `Запомнил отказ по «${model.exampleCompany}» (${REJECTION_REASON_LABELS[reason]}).`
     );
   }
 
@@ -258,6 +424,12 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     } catch {}
   }
 
+  function resetWalletFilters() {
+    setBudgetLimit("any");
+    setTeamFilter("all");
+    setMaxDays(90);
+  }
+
   function handleAddScannedCards(cards: BusinessModelCard[], openFirst = true) {
     setCustomModels((prev) => {
       const next = [...cards, ...prev];
@@ -275,7 +447,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
           ? `Добавлена карточка «${first.exampleCompany}»: ${
               first.passedAll ? "прошла 5/5 критериев" : `отсеяна (${first.rejectedCodes.join(", ")})`
             }.`
-          : `Авто-поиск завершён: добавлено новых моделей — ${cards.length}.`
+          : `Авто-поиск завершён: добавлено моделей — ${cards.length}.`
       );
     }
   }
@@ -285,9 +457,9 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       [
         "Статус",
         "Ранг (1=Топ)",
-        "Шанс за 90 дн (%)",
-        "Срок до 1-й оплаты",
-        "Мин. бюджет ($)",
+        "Индекс 90 дн. (0–100)",
+        "Расчётный срок 1-й оплаты",
+        "Бюджет теста ($)",
         "Команда",
         "Название модели",
         "Компания-эталон",
@@ -297,21 +469,16 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         "Рынок",
         "Точка отказа",
         "Отсев по критериям",
-        "Ср. уверенность (%)",
         "URL источника",
-        "Дата источника",
       ],
     ];
-    const allSorted = [
-      ...[...passedRanked].sort((a, b) => (a.rankFromTop || 99) - (b.rankFromTop || 99)),
-      ...rejectedList,
-    ];
+    const allSorted = [...passedRanked, ...rejectedList];
     allSorted.forEach((m) => {
       rows.push([
         m.effectivePassed ? "ПРОШЛА" : "ОТСЕЯНА",
         m.effectivePassed ? String(m.rankFromTop || "") : "-",
-        `${m.adjustedProbability90d}%`,
-        m.effectivePassed ? `~${m.estimatedDaysToFirstPay} дн.` : "-",
+        `${m.adjustedProbability90d}`,
+        m.effectivePassed ? m.estimatedDaysRange : "-",
         `$${m.minBudgetUsd}`,
         m.teamFitLabel,
         m.name,
@@ -322,9 +489,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         m.market,
         m.failurePoint,
         m.effectivePassed ? "-" : m.dynamicRejectCodes.join(", "),
-        `${m.averageConfidence}%`,
         m.sourceUrl,
-        m.sourceDate,
       ]);
     });
 
@@ -347,55 +512,47 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     .map((id) => allEvaluatedMap.get(id))
     .filter((x): x is EvaluatedModel => Boolean(x));
 
+  const decisionMemo = useMemo(
+    () => buildCompareDecisionMemo(compareModels),
+    [compareModels]
+  );
+
   const shortlistedModels = shortlist
     .map((id) => allEvaluatedMap.get(id))
     .filter((x): x is EvaluatedModel => Boolean(x));
 
+  const availableToCompare = useMemo(
+    () => passedRanked.filter((m) => !compareIds.includes(m.id)),
+    [passedRanked, compareIds]
+  );
+
+  const budgetText =
+    budgetLimit === "any"
+      ? "Любой бюджет"
+      : budgetLimit === "1000"
+      ? "до $1k"
+      : budgetLimit === "2000"
+      ? "до $2k"
+      : "до $3k+";
+  const teamText =
+    teamFilter === "all" ? "Любая команда" : teamFilter === "solo" ? "Соло" : "+ B2B-сейлз";
+  const daysText = maxDays === 90 ? "Все (до 90 дн.)" : `до ${maxDays} дн.`;
+
   return (
     <>
-      {/* SUBTLE ANIMATED ARCHITECTURAL CANVAS WITH FALLING CURRENCIES */}
-      <div className="ambient-canvas no-print" aria-hidden="true">
-        <div className="ambient-orb orb-1" />
-        <div className="ambient-orb orb-2" />
-        <div className="ambient-grid" />
-        <div className="currency-rain">
-          {CURRENCY_DROPS.map((d, idx) => (
-            <span
-              key={idx}
-              className={`currency-drop ${d.isPair ? "pair" : ""}`}
-              style={{
-                left: d.left,
-                fontSize: d.size,
-                animationDuration: `${d.duration}s`,
-                animationDelay: `${d.delay}s`,
-                opacity: d.opacity,
-              }}
-            >
-              {d.label}
-            </span>
-          ))}
-        </div>
-      </div>
+      {/* CLEAN ENTERPRISE TERMINAL BACKDROP */}
+      <RadarCapitalCanvas dark={dark} />
 
-      {/* STICKY FROSTED APP HEADER */}
-      <header className="app-header no-print">
+      {/* CENTERED ANIMATED BRAND HEADER (True MacOS/Linear Glass on Scroll) */}
+      <header className={`app-header no-print ${scrolledHeader ? "scrolled" : ""}`}>
         <div className="app-header-inner">
-          <div className="brand-group">
-            <div className="brand-logo-wrap">
-              <VentureRadarLogo size={32} />
-            </div>
-            <span className="brand-name">Venture Radar</span>
-            <span className="brand-divider" aria-hidden="true" />
-            <span className="brand-region">GLOBAL · КРОМЕ СНГ</span>
-          </div>
-
           <nav className="header-nav" aria-label="Разделы">
             <button
               type="button"
               className={`nav-pill ${activeTab === "passed" ? "active" : ""}`}
               onClick={() => setActiveTab("passed")}
             >
-              Рейтинг <span className="nav-count">{passedRanked.length}</span>
+              Запуск <span className="nav-count">{passedRanked.length}</span>
             </button>
             <button
               type="button"
@@ -420,6 +577,24 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
             </button>
           </nav>
 
+          <button
+            type="button"
+            className="brand-group"
+            onClick={() => {
+              setActiveTab("passed");
+              setPassedView("top3");
+            }}
+            title="Venture Radar — Global · кроме СНГ"
+          >
+            <span className="brand-logo-wrap">
+              <VentureRadarLogo size={39} />
+            </span>
+            <span className="brand-title-stack">
+              <span className="brand-name">Venture Radar</span>
+              <span className="brand-region">GLOBAL · КРОМЕ СНГ</span>
+            </span>
+          </button>
+
           <div className="header-actions">
             <button type="button" className="btn btn-primary" onClick={() => setScannerOpen(true)}>
               <IconPlus size={14} /> <span className="hide-mobile">Сканировать</span>
@@ -442,531 +617,741 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
       <main className="app-shell">
         {bannerMsg && (
-          <div
-            className="no-print"
-            style={{
-              marginBottom: 14,
-              padding: "10px 14px",
-              borderRadius: 10,
-              background: "var(--pass-soft)",
-              border: "1px solid var(--pass-border)",
-              color: "var(--pass)",
-              fontSize: 12.5,
-              fontWeight: 600,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-            }}
-          >
+          <div className="top-banner no-print">
             <span>{bannerMsg}</span>
             <button
               type="button"
               onClick={() => setBannerMsg("")}
-              style={{ background: "none", border: "none", cursor: "pointer", fontWeight: 700 }}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink-muted)" }}
             >
               ✕
             </button>
           </div>
         )}
 
-        {/* CLEAN EXECUTIVE METRICS RIBBON */}
-        <section className="metrics-ribbon">
-          <div className="metric-cell">
-            <span className="metric-label">Проверено моделей</span>
-            <span className="metric-value">{allModels.length}</span>
-            <span className="metric-sub">100% живые URL (HTTP 200)</span>
-          </div>
-          <div className="metric-cell clickable" onClick={() => setActiveTab("passed")}>
-            <span className="metric-label">Прошли все 5 критериев</span>
-            <span className="metric-value pass">
-              {passedRanked.length}
-              <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.75 }}>
-                ({Math.round((passedRanked.length / Math.max(1, allModels.length)) * 100)}%)
-              </span>
-            </span>
-            <span className="metric-sub">К1–К5 · Шорт-лист: {shortlistedModels.length}</span>
-          </div>
-          <div className="metric-cell clickable" onClick={() => setActiveTab("rejected")}>
-            <span className="metric-label">Отсеяно фильтром</span>
-            <span className="metric-value fail">{rejectedList.length}</span>
-            <span className="metric-sub">К1: {rejectCounts.К1} · К3: {rejectCounts.К3} · К4: {rejectCounts.К4} · Гео: {rejectCounts.ГЕО}</span>
-          </div>
-          <div
-            className="metric-cell clickable"
-            onClick={() => topLeader && setSelectedId(topLeader.id)}
-            title="Открыть досье фаворита"
-          >
-            <span className="metric-label">Фаворит 90-дневного старта</span>
-            <span className="metric-value" style={{ fontFamily: "var(--sans)", fontSize: 17.5 }}>
-              {topLeader?.exampleCompany || "—"}
-              {topLeader && (
-                <span className="mono" style={{ color: "var(--pass)", fontSize: 16 }}>
-                  {topLeader.adjustedProbability90d}%
-                </span>
-              )}
-            </span>
-            <span className="metric-sub">
-              {topLeader
-                ? `~${topLeader.estimatedDaysToFirstPay} дн. · бюджет ~$${topLeader.minBudgetUsd} · Открыть →`
-                : "—"}
-            </span>
-          </div>
-        </section>
-
-        {/* OWNER REJECTION MEMORY STRIP (Only shown once owner dismisses a model) */}
-        {ownerRejections.length > 0 && activeTab === "passed" && (
-          <div
-            className="no-print"
-            style={{
-              marginBottom: 12,
-              padding: "9px 14px",
-              borderRadius: 10,
-              background: "var(--warn-soft)",
-              border: "1px solid var(--warn-border)",
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 8,
-              fontSize: 12.2,
-            }}
-          >
-            <span style={{ color: "var(--warn)", fontWeight: 600 }}>
-              Память отказов активна ({ownerRejections.length}): похожие модели помечаются как антипаттерн автоматически.
-            </span>
-            <button type="button" className="btn btn-sm" onClick={clearOwnerRejections}>
-              Сбросить память
-            </button>
-          </div>
-        )}
-
         {/* ============================================================
-            TAB 1: PASSED RANKING (Clean Scannable List OR 2D Strike Map)
+            TAB 1: LAUNCH WORKSPACE — WALLET BAR -> KAI PILL -> 4 VIEWS
            ============================================================ */}
         {activeTab === "passed" && (
           <>
-            <div className="control-bar no-print">
-              <div className="search-box">
-                <IconSearch size={15} />
-                <input
-                  type="text"
-                  className="search-input"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Поиск компании, ниши или клиента..."
-                />
+            {/* 1. UNIFIED WALLET CONTROL BAR + 4-VIEW SWITCHER */}
+            <section className="wallet-bar no-print" aria-label="Пульт ограничений запуска">
+              <div className="wallet-groups">
+                {/* Constraint 1: Budget */}
+                <div className="wallet-ctrl">
+                  <span className="wallet-ctrl-lbl">Бюджет</span>
+                  <div className="mini-seg">
+                    {(
+                      [
+                        ["any", "Любой"],
+                        ["1000", "до $1k"],
+                        ["2000", "до $2k"],
+                        ["3000", "до $3k+"],
+                      ] as const
+                    ).map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`mini-seg-btn ${budgetLimit === val ? "active" : ""}`}
+                        onClick={() => setBudgetLimit(val)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Constraint 2: Team */}
+                <div className="wallet-ctrl">
+                  <span className="wallet-ctrl-lbl">Команда</span>
+                  <div className="mini-seg">
+                    {(
+                      [
+                        ["all", "Все"],
+                        ["solo", "Соло"],
+                        ["sales", "+ B2B-сейлз"],
+                      ] as const
+                    ).map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`mini-seg-btn ${teamFilter === val ? "active" : ""}`}
+                        onClick={() => setTeamFilter(val)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Constraint 3: First Payment Window */}
+                <div className="wallet-ctrl">
+                  <span className="wallet-ctrl-lbl">1-я оплата</span>
+                  <div className="mini-seg">
+                    {([40, 60, 90] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`mini-seg-btn ${maxDays === d ? "active" : ""}`}
+                        onClick={() => setMaxDays(d)}
+                      >
+                        {d === 90 ? "Все (до 90 дн.)" : `до ${d} дн.`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              <select
-                className="select-ctrl"
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as typeof sortMode)}
-                aria-label="Порядок рейтинга"
-              >
-                <option value="tz_asc">По ТЗ: от слабой (#{passedRanked.length} → #1)</option>
-                <option value="top_desc">Сначала лидеры (#1 → #{passedRanked.length})</option>
-                <option value="capital_light">Мин. бюджет (Capital-Light)</option>
-              </select>
-
-              <div className="seg-group">
-                <button
-                  type="button"
-                  className={`seg-btn ${passedView === "table" ? "active" : ""}`}
-                  onClick={() => setPassedView("table")}
-                >
-                  Список
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${passedView === "map" ? "active" : ""}`}
-                  onClick={() => setPassedView("map")}
-                >
-                  <IconRadar size={12} /> 2D-Радар
-                </button>
+              <div className="wallet-right">
+                <div className="apple-view-pill" role="tablist" aria-label="Вид рабочей области">
+                  {(
+                    [
+                      ["top3", "Топ-3"],
+                      ["orbit", "Орбита"],
+                      ["deck", "Колода"],
+                      ["registry", "Реестр"],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="tab"
+                      aria-selected={passedView === mode}
+                      className={`apple-pill-btn ${passedView === mode ? "active" : ""}`}
+                      onClick={() => setPassedView(mode)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
+            </section>
 
-              <button
-                type="button"
-                className={`btn ${showStrategy ? "btn-primary" : ""}`}
-                onClick={() => setShowStrategy((v) => !v)}
-              >
-                <IconSliders size={13} />
-                <span>
-                  Стратегия · {strategy.teamSetup === "solo_self_serve" ? "Соло" : "Сейлз"}
-                </span>
-              </button>
+            <div className="wallet-status-line no-print">
+              <span>
+                Подходит <strong className="mono">{walletFiltered.length}</strong> из{" "}
+                <strong className="mono">{passedRanked.length}</strong> ·{" "}
+                <button
+                  type="button"
+                  className="inline-link-btn"
+                  onClick={() => setActiveTab("rejected")}
+                >
+                  {rejectedList.length} отсеяно щитом
+                </button>
+              </span>
+              {(budgetLimit !== "any" || teamFilter !== "all" || maxDays !== 90) && (
+                <button type="button" className="inline-link-btn" onClick={resetWalletFilters}>
+                  Сбросить фильтр
+                </button>
+              )}
             </div>
 
-            {/* COLLAPSIBLE STRATEGY CALIBRATION PANEL */}
-            {showStrategy && (
-              <div className="strategy-drawer no-print">
-                <div className="strategy-row">
-                  <div className="seg-group">
-                    <button
-                      type="button"
-                      className={`seg-btn ${strategy.teamSetup === "solo_self_serve" ? "active" : ""}`}
-                      onClick={() => setStrategy((s) => ({ ...s, teamSetup: "solo_self_serve" }))}
-                    >
-                      1 специалист · Self-Serve
-                    </button>
-                    <button
-                      type="button"
-                      className={`seg-btn ${strategy.teamSetup === "b2b_outbound_team" ? "active" : ""}`}
-                      onClick={() => setStrategy((s) => ({ ...s, teamSetup: "b2b_outbound_team" }))}
-                    >
-                      + B2B сейлз
-                    </button>
-                  </div>
-
-                  <div className="seg-group">
-                    <button
-                      type="button"
-                      className={`seg-btn ${strategy.allowPaymentSplit ? "active" : ""}`}
-                      onClick={() => setStrategy((s) => ({ ...s, allowPaymentSplit: true }))}
-                    >
-                      Сплит разрешён
-                    </button>
-                    <button
-                      type="button"
-                      className={`seg-btn ${!strategy.allowPaymentSplit ? "active" : ""}`}
-                      onClick={() => setStrategy((s) => ({ ...s, allowPaymentSplit: false }))}
-                    >
-                      Строго подписка
-                    </button>
-                  </div>
-
-                  <select
-                    className="select-ctrl"
-                    value={revFilter}
-                    onChange={(e) => setRevFilter(e.target.value)}
-                  >
-                    <option value="all">Все модели выручки</option>
-                    <option value="b2b_saas">SaaS подписка</option>
-                    <option value="usage_based">Usage-based</option>
-                    <option value="non_custodial_split">Stripe Connect сплит</option>
-                  </select>
-
-                  <select
-                    className="select-ctrl"
-                    value={strategy.launchRegion}
-                    onChange={(e) =>
-                      setStrategy((s) => ({
-                        ...s,
-                        launchRegion: e.target.value as StrategyConfig["launchRegion"],
-                      }))
-                    }
-                  >
-                    <option value="global_us_eu">Регион: США / ЕС</option>
-                    <option value="emerging_latam_mena_apac">Регион: MENA / LATAM / Азия</option>
-                  </select>
-                </div>
-
-                <div className="sliders-grid">
-                  <div className="slider-item">
-                    <label>
-                      <span>Скорость MVP</span>
-                      <span className="mono">x{strategy.weights.mvpSpeed.toFixed(1)}</span>
-                    </label>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.0}
-                      step={0.2}
-                      value={strategy.weights.mvpSpeed}
-                      onChange={(e) =>
-                        setStrategy((s) => ({
-                          ...s,
-                          weights: { ...s.weights, mvpSpeed: Number(e.target.value) },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="slider-item">
-                    <label>
-                      <span>Скорость 1-й оплаты</span>
-                      <span className="mono">x{strategy.weights.timeToFirstDollar.toFixed(1)}</span>
-                    </label>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.0}
-                      step={0.2}
-                      value={strategy.weights.timeToFirstDollar}
-                      onChange={(e) =>
-                        setStrategy((s) => ({
-                          ...s,
-                          weights: { ...s.weights, timeToFirstDollar: Number(e.target.value) },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="slider-item">
-                    <label>
-                      <span>Простота трафика</span>
-                      <span className="mono">x{strategy.weights.acquisitionEase.toFixed(1)}</span>
-                    </label>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.0}
-                      step={0.2}
-                      value={strategy.weights.acquisitionEase}
-                      onChange={(e) =>
-                        setStrategy((s) => ({
-                          ...s,
-                          weights: { ...s.weights, acquisitionEase: Number(e.target.value) },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="slider-item">
-                    <label>
-                      <span>Низкое трение ИБ</span>
-                      <span className="mono">x{strategy.weights.lowFriction.toFixed(1)}</span>
-                    </label>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.0}
-                      step={0.2}
-                      value={strategy.weights.lowFriction}
-                      onChange={(e) =>
-                        setStrategy((s) => ({
-                          ...s,
-                          weights: { ...s.weights, lowFriction: Number(e.target.value) },
-                        }))
-                      }
-                    />
-                  </div>
-                </div>
+            {ownerRejections.length > 0 && (
+              <div className="top-banner no-print" style={{ marginBottom: 14 }}>
+                <span>
+                  Память отказов активна ({ownerRejections.length}): похожие ниши отмечены предупреждением.
+                </span>
+                <button type="button" className="btn btn-sm" onClick={clearOwnerRejections}>
+                  Сбросить память
+                </button>
               </div>
             )}
 
-            {passedView === "map" ? (
-              <VentureRadarMap models={displayPassed} onSelectModel={(id) => setSelectedId(id)} />
-            ) : (
-              <div className="deal-list-card">
-                <div className="deal-list-head">
-                  <span title="Сравнить">±</span>
-                  <span>Ранг</span>
-                  <span>Компания и суть бизнес-модели</span>
-                  <span>Команда · Бюджет</span>
-                  <span className="col-criteria-tablet-hide">Критерии</span>
-                  <span>Шанс 1-й оплаты</span>
-                  <span style={{ textAlign: "right" }}>Действия</span>
-                </div>
+            {/* 3A. DEFAULT VIEW: 3-COLUMN SWISS PROPORTIONAL ARCHITECTURE */}
+            {passedView === "top3" && (
+              <>
+                {top3Models.length === 0 || !focusedTopModel ? (
+                  <div className="empty-filter-card">
+                    <h3>Под текущие ограничения ничего не подошло</h3>
+                    <p style={{ fontSize: 13.5, color: "var(--ink-muted)", marginTop: 6, marginBottom: 16 }}>
+                      Попробуйте увеличить бюджет до $1 000 или расширить окно первой оплаты до 60–90 дней.
+                    </p>
+                    <button type="button" className="btn btn-primary" onClick={resetWalletFilters}>
+                      Сбросить ограничения
+                    </button>
+                  </div>
+                ) : (
+                  <div className="tri-grid">
+                    {/* COLUMN 1 (~22%): TOP-3 STACK + REGISTRY LINK */}
+                    <div className="tri-col-left">
+                      <div className="tri-stack-list">
+                        {top3Models.map((m) => {
+                          const isActive = m.id === focusedTopModel.id;
+                          const isShort = shortlist.includes(m.id);
 
-                {displayPassed.map((m) => {
-                  const isShort = shortlist.includes(m.id);
-                  const isComp = compareIds.includes(m.id);
-                  const isTop3 = (m.rankFromTop || 99) <= 3 && !m.ownerDismissed;
-                  const ruSector = localizeSector(m.sector);
-                  const shortVal = formatValuationShort(m.companyValuation);
-
-                  return (
-                    <div
-                      key={m.id}
-                      className={`deal-row ${m.ownerDismissed ? "dismissed" : ""}`}
-                      onClick={() => setSelectedId(m.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => e.key === "Enter" && setSelectedId(m.id)}
-                    >
-                      {/* ===== DESKTOP & TABLET CLEAN 1-LINE ROW ===== */}
-                      <div className="hide-mobile" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={isComp}
-                          onChange={() => toggleCompare(m.id)}
-                          title="Добавить в сравнение бок о бок"
-                          style={{ cursor: "pointer", width: 15, height: 15, accentColor: "var(--ink)" }}
-                        />
-                      </div>
-
-                      <div className="hide-mobile">
-                        <span className={`rank-num ${isTop3 ? "top" : ""}`}>#{m.rankFromTop}</span>
-                      </div>
-
-                      <div className="deal-main hide-mobile">
-                        <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={36} />
-                        <div className="deal-text">
-                          <div className="deal-title-line">
-                            <span className="deal-company">{m.exampleCompany}</span>
-                            <span style={{ color: "var(--border-strong)" }}>·</span>
-                            <span className="deal-subtitle">{m.name}</span>
-                            {m.isLiveScanned && <span className="badge badge-live">LIVE</span>}
-                            {m.ownerDismissed && (
-                              <span className="badge badge-fail">Отклонено вами</span>
-                            )}
-                            {m.antipatternWarning && (
-                              <span className="badge badge-warn" title={m.antipatternWarning}>
-                                <IconAlert size={10} /> Антипаттерн
-                              </span>
-                            )}
-                          </div>
-                          <div className="deal-meta-line">
-                            <span className="mono">{shortVal}</span>
-                            <span>·</span>
-                            <span>{ruSector}</span>
-                            <span>·</span>
-                            <span className="mono">Уверенность {m.averageConfidence}%</span>
-                            <a
-                              href={m.sourceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              style={{ fontSize: 11.5 }}
+                          return (
+                            <div
+                              key={m.id}
+                              role="button"
+                              tabIndex={0}
+                              className={`tri-select-card ${isActive ? "active" : ""}`}
+                              onClick={() => setFocusedTopId(m.id)}
+                              onKeyDown={(e) => e.key === "Enter" && setFocusedTopId(m.id)}
                             >
-                              источник ↗
-                            </a>
-                          </div>
-                        </div>
-                      </div>
+                              <div className="tri-sel-top">
+                                <div className="tri-sel-id">
+                                  <CompanyLogo
+                                    domain={m.companyDomain}
+                                    company={m.exampleCompany}
+                                    size={32}
+                                  />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div className="tri-sel-title-row">
+                                      <span className={`rank-pill ${isActive ? "top1" : ""}`}>
+                                        № {m.rankFromTop}
+                                      </span>
+                                      <span className="tri-sel-name">{m.exampleCompany}</span>
+                                    </div>
+                                    <div className="tri-sel-meta">
+                                      {localizeSector(m.sector)} ·{" "}
+                                      <span className="mono">{formatValuationShort(m.companyValuation)}</span>
+                                    </div>
+                                  </div>
+                                </div>
 
-                      <div className="hide-mobile">
-                        <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-                          <span className={`badge ${m.teamFitLabel === "Соло" ? "badge-pass" : ""}`}>
-                            {m.teamFitLabel === "Соло" ? "1 чел." : "B2B-сейлз"}
-                          </span>
-                          <span className="badge mono" title="Ориентировочный бюджет на тест до 1-й оплаты">
-                            ~${m.minBudgetUsd}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="col-criteria-tablet-hide hide-mobile" title="Все 5 критериев К1–К5 пройдены">
-                        <div className="signal-bars">
-                          {[8, 10, 12, 14, 16].map((h, i) => (
-                            <span key={i} className="signal-bar" style={{ height: h }} />
-                          ))}
-                        </div>
-                        <span className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginLeft: 7 }}>
-                          5/5
-                        </span>
-                      </div>
-
-                      <div className="hide-mobile">
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                          <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
-                            {m.adjustedProbability90d}%
-                          </span>
-                          <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-                            ~{m.estimatedDaysToFirstPay} дн.
-                          </span>
-                        </div>
-                        <div className="prob-bar-track">
-                          <div className="prob-bar-fill" style={{ width: `${m.adjustedProbability90d}%` }} />
-                        </div>
-                      </div>
-
-                      <div className="row-actions hide-mobile" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className={`btn btn-icon ${isShort ? "btn-primary" : "btn-ghost"}`}
-                          onClick={() => toggleShortlist(m.id)}
-                          title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
-                        >
-                          <IconBookmark size={13} filled={isShort} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-icon btn-ghost"
-                          onClick={() => setSelectedId(m.id)}
-                          title="Открыть досье"
-                        >
-                          →
-                        </button>
-                      </div>
-
-                      {/* ===== NATIVE MOBILE FINTECH CARD (REVOLUT / TINKOFF CLARITY) ===== */}
-                      <div className="mobile-only-card-body">
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                            <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={40} />
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: "-0.02em" }}>
-                                  {m.exampleCompany}
-                                </span>
-                                <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
-                                  {shortVal}
-                                </span>
-                                {m.isLiveScanned && <span className="badge badge-live">LIVE</span>}
+                                <button
+                                  type="button"
+                                  className={`row-action-btn ${isShort ? "active" : ""}`}
+                                  style={{ width: 26, height: 26, opacity: isShort ? 1 : 0.45 }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleShortlist(m.id);
+                                  }}
+                                  title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
+                                  aria-label="Шорт-лист"
+                                >
+                                  <IconBookmark size={13} filled={isShort} />
+                                </button>
                               </div>
-                              <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 1 }}>
-                                {ruSector} · Уверенность {m.averageConfidence}%
+
+                              <div className="tri-sel-mid">
+                                <p className="tri-sel-essence">{m.name}</p>
+                                <span className="tri-sel-rev-chip mono">
+                                  {extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd)}
+                                </span>
+                              </div>
+
+                              <div className="tri-sel-bottom">
+                                <span className="tri-sel-prob mono">{m.adjustedProbability90d}</span>
+                                <span className="tri-sel-specs mono">
+                                  {m.estimatedDaysRange} · ~${m.minBudgetUsd}
+                                </span>
                               </div>
                             </div>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn tri-registry-btn"
+                        onClick={() => setPassedView("registry")}
+                      >
+                        Все {walletFiltered.length} в Реестре →
+                      </button>
+                    </div>
+
+                    {/* COLUMN 2 (~50%): FLAGSHIP DEAL WORKSPACE */}
+                    <div className="tri-col-center">
+                      {(() => {
+                        const m = focusedTopModel;
+                        const isShort = shortlist.includes(m.id);
+                        const isComp = compareIds.includes(m.id);
+                        const isSolo = m.teamFitLabel === "Соло";
+                        const miniRoute = buildCompactBentoRoute(m);
+
+                        return (
+                          <article className="bento-flagship-card">
+                            <div className="bento-flag-head">
+                              <div style={{ display: "flex", alignItems: "center", gap: 13, minWidth: 0 }}>
+                                <CompanyLogo
+                                  domain={m.companyDomain}
+                                  company={m.exampleCompany}
+                                  size={46}
+                                />
+                                <div style={{ minWidth: 0 }}>
+                                  <div className="bento-flag-title-row">
+                                    <span className="rank-pill dark-tag">№ {m.rankFromTop}</span>
+                                    <h2 className="bento-flag-company">{m.exampleCompany}</h2>
+                                    {m.isHeuristicFallback && (
+                                      <span className="badge badge-warn">Оценка эвристикой (без LLM)</span>
+                                    )}
+                                  </div>
+                                  <div className="bento-flag-sub">
+                                    {localizeSector(m.sector)} ·{" "}
+                                    <span className="mono">{formatValuationShort(m.companyValuation)}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                className={`row-action-btn ${isShort ? "active" : ""}`}
+                                style={{ opacity: isShort ? 1 : 0.6 }}
+                                onClick={() => toggleShortlist(m.id)}
+                                title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
+                                aria-label="В шорт-лист"
+                              >
+                                <IconBookmark size={16} filled={isShort} />
+                              </button>
+                            </div>
+
+                            <p className="bento-flag-desc">{m.name}</p>
+
+                            {/* 3 Context Chips from Spec: Выручка · Клиент · Рынок */}
+                            <div className="bento-context-chips">
+                              <span className="bento-ctx-chip">
+                                <strong>Выручка:</strong> {formatRevenueChip(m)}
+                              </span>
+                              <span className="bento-ctx-chip">
+                                <strong>Клиент:</strong> {trimClean(m.targetCustomer, 38)}
+                              </span>
+                              <span className="bento-ctx-chip">
+                                <strong>Рынок:</strong> {trimClean(m.market, 32)}
+                              </span>
+                            </div>
+
+                            {/* 4-Column Crisp Metric Strip + Transparency Popover */}
+                            <div className="bento-metrics-wrap" ref={calcPopoverRef}>
+                              <div className="bento-metrics-topbar">
+                                <span className="bento-sec-lbl">Оценка запуска за 90 дней</span>
+                                <div className="bento-trust-links">
+                                  <span className="bento-k-badge mono">
+                                    К1–К5: 5/5 · мин. увер. {getMinCriteriaConfidence(m)}%
+                                  </span>
+                                  {m.sourceUrl && (
+                                    <a
+                                      href={m.sourceUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="bento-source-pill"
+                                      title={m.sourceTitle}
+                                    >
+                                      {shortSourceLabel(m.sourceTitle)} ({m.sourceDate.slice(0, 4)}) ↗
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`calc-trust-trigger ${calcPopoverOpen ? "active" : ""}`}
+                                    aria-expanded={calcPopoverOpen}
+                                    onClick={() => setCalcPopoverOpen((v) => !v)}
+                                  >
+                                    <span className="calc-info-dot" aria-hidden="true">i</span>
+                                    Как посчитано?
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="bento-metrics-strip">
+                                <div className="bento-m-cell">
+                                  <span className="bento-m-val prob mono">{m.adjustedProbability90d}</span>
+                                  <span className="bento-m-lbl">Индекс 90 дн.</span>
+                                </div>
+                                <div className="bento-m-cell">
+                                  <span className="bento-m-val mono">~${m.minBudgetUsd}</span>
+                                  <span className="bento-m-lbl">Бюджет теста</span>
+                                </div>
+                                <div className="bento-m-cell">
+                                  <span className="bento-m-val mono">{m.estimatedDaysRange}</span>
+                                  <span className="bento-m-lbl">До 1-й оплаты</span>
+                                </div>
+                                <div className="bento-m-cell">
+                                  <span className="bento-m-val">
+                                    {isSolo && <span className="solo-dot inline" />}
+                                    {isSolo ? "Соло" : "B2B-сейлз"}
+                                  </span>
+                                  <span className="bento-m-lbl">Формат старта</span>
+                                </div>
+                              </div>
+
+                              {calcPopoverOpen && (
+                                <div
+                                  className="calc-trust-popover"
+                                  role="dialog"
+                                  aria-label={`Прозрачность расчёта для ${m.exampleCompany}`}
+                                >
+                                  <div className="calc-pop-head">
+                                    <span>Как посчитаны цифры · {m.exampleCompany}</span>
+                                    <button
+                                      type="button"
+                                      className="calc-pop-close"
+                                      onClick={() => setCalcPopoverOpen(false)}
+                                      aria-label="Закрыть обоснование"
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+
+                                  <div className="calc-pop-section">
+                                    <div className="calc-pop-lbl">
+                                      Индекс {m.adjustedProbability90d}/100 · критерии К1–К5 (уверенность <strong className="mono">{m.averageConfidence}%</strong>)
+                                    </div>
+                                    <div className="calc-pop-chips mono">
+                                      <span>К1 Легально: {m.criteria.c1_legal_online.confidence}%</span>
+                                      <span>К2 Рекуррент: {m.criteria.c2_recurring.confidence}%</span>
+                                      <span>К3 Без чужих денег: {m.criteria.c3_no_custody_credit_ins.confidence}%</span>
+                                      <span>К4 Без трейдинга/гос: {m.criteria.c4_no_trading_gov.confidence}%</span>
+                                      <span>К5 Эталон $300M+: {m.criteria.c5_proven_300m.confidence}%</span>
+                                    </div>
+                                    <div className="calc-pop-note mono">
+                                      Факторы индекса: MVP {m.scoreBreakdown.mvpSpeed}/25 · Оплата {m.scoreBreakdown.timeToFirstDollar}/25 · Канал {m.scoreBreakdown.acquisitionEase}/20 · Барьер {m.scoreBreakdown.lowComplianceFriction}/15 · Окно {m.scoreBreakdown.entryWindow}/15
+                                    </div>
+                                  </div>
+
+                                  <div className="calc-pop-section">
+                                    <div className="calc-pop-lbl">
+                                      Бюджет теста <strong className="mono">~${m.minBudgetUsd}</strong> и срок{" "}
+                                      <strong className="mono">{m.estimatedDaysRange}</strong>
+                                    </div>
+                                    <ul className="calc-pop-list">
+                                      <li>Базовый стек (домен, хостинг, аутрич/биллинг): ${m.budgetBreakdown.baseStack}</li>
+                                      <li>Сложность прототипа и API: +${m.budgetBreakdown.prototypeApi}</li>
+                                      <li>Привлечение первых 50–100 лидов: +${m.budgetBreakdown.acquisition}</li>
+                                      <li>
+                                        Комплаенс, платежи и сейлз: +${m.budgetBreakdown.complianceSales}
+                                      </li>
+                                      <li>
+                                        Расчётный диапазон по факторам MVP + цикл сделки: {m.estimatedDaysRange} (MVP{" "}
+                                        {m.daysFactors.mvpBuildDays} дн. + сделка {m.daysFactors.salesCycleDays} дн.
+                                        {m.daysFactors.frictionDays > 0 ? ` + барьеры ${m.daysFactors.frictionDays} дн.` : ""})
+                                      </li>
+                                    </ul>
+                                  </div>
+
+                                  <div className="calc-pop-section">
+                                    <div className="calc-pop-lbl">
+                                      Источник масштаба · {m.companyValuation}
+                                    </div>
+                                    <div className="calc-pop-source">
+                                      <span>
+                                        {m.sourceTitle} · {m.sourceDate} · {m.discoverySource}
+                                      </span>
+                                      {m.sourceUrl && (
+                                        <a href={m.sourceUrl} target="_blank" rel="noreferrer">
+                                          Источник ↗
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 4-Step Horizontal Launch Route */}
+                            <div>
+                              <div className="bento-sec-lbl" style={{ marginBottom: 8 }}>
+                                Мини-маршрут запуска · День 1 → День 90
+                              </div>
+                              <div className="bento-mini-route">
+                                {miniRoute.map((step, idx) => (
+                                  <div key={idx} className={`bento-route-step ${step.tone || "default"}`}>
+                                    <span className="bento-step-lbl mono">{step.label}</span>
+                                    <span className="bento-step-txt">{step.detail}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Full Unclipped Bronze-on-Parchment Risk */}
+                            <div className="bento-full-risk">
+                              <IconAlert size={15} />
+                              <div>
+                                <span className="bento-risk-title">Главный риск:</span>{" "}
+                                <span>{m.failurePoint}</span>
+                              </div>
+                            </div>
+
+                            <div className="bento-flag-actions">
+                              <button
+                                type="button"
+                                className="btn btn-cobalt bento-launch-btn"
+                                onClick={() => setSelectedId(m.id)}
+                              >
+                                Открыть Launch Kit и промпт MVP →
+                              </button>
+                              <button
+                                type="button"
+                                className={`btn ${isComp ? "btn-accent" : ""}`}
+                                onClick={() => toggleCompare(m.id)}
+                              >
+                                {isComp ? "В сравнении ✓" : "В сравнение"}
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })()}
+                    </div>
+
+                    {/* COLUMN 3 (~28%): COMPACT OBSIDIAN KAI (~52%) + PORCELAIN SHIELD (~48%) */}
+                    <div className="tri-col-right">
+                      <KaiAssistantWidget
+                        inlineMode={true}
+                        totalModels={allModels.length}
+                        passedModels={passedRanked}
+                        filteredModels={walletFiltered}
+                        rejectedModels={rejectedList}
+                        focusedModel={focusedTopModel}
+                        neighborModel={neighborTopModel}
+                        activeDrawerModel={selectedModel}
+                        strategyLabel={teamFilter === "sales" ? "Команда + B2B-сейлз" : "1 специалист · Self-Serve"}
+                        budgetLabel={budgetText}
+                        teamLabel={teamText}
+                        daysLabel={daysText}
+                        onOpenModel={(id) => setSelectedId(id)}
+                      />
+
+                      <section className="tri-shield-card">
+                        <div className="tri-shield-head">
+                          <span className="tri-shield-title">
+                            Щит отсева · <span className="mono">{rejectedList.length}</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            onClick={() => setActiveTab("rejected")}
+                          >
+                            Все →
+                          </button>
+                        </div>
+
+                        <div className="tri-shield-list">
+                          {showcaseRejected.map((m) => {
+                            const short = formatShortReject(m);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="tri-shield-row"
+                                onClick={() => setSelectedId(m.id)}
+                              >
+                                <span className="tri-shield-left">
+                                  <span className="tri-shield-dot" aria-hidden="true" />
+                                  <span className="tri-shield-name">{short.company}</span>
+                                </span>
+                                <span className="tri-shield-reason">{short.reason}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="tri-shield-footer">
+                          <span className="bento-tg-status">
+                            <span className="bento-tg-dot" aria-hidden="true" />
+                            <span>TG-брифинг · 09:00 МСК</span>
+                          </span>
+                          <button
+                            type="button"
+                            className="inline-link-btn"
+                            onClick={() => {
+                              setActiveTab("audit");
+                              if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                          >
+                            Тест →
+                          </button>
+                        </div>
+                      </section>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* 3B. VIEW: ОРБИТА (Interactive Swiss Orbital Radar + Shield Perimeter) */}
+            {passedView === "orbit" && (
+              <OrbitalRadarView
+                allPassed={passedRanked}
+                matchingIds={matchingIdSet}
+                rejectedModels={rejectedList}
+                onOpenPlan={(id) => setSelectedId(id)}
+              />
+            )}
+
+            {/* 3C. VIEW: КОЛОДА (Tactile Swipe Deck + Finalists Dock) */}
+            {passedView === "deck" && (
+              <SwipeDeckView
+                models={walletFiltered}
+                finalistIds={compareIds}
+                allMap={allEvaluatedMap}
+                onAddFinalist={addFinalist}
+                onRemoveFinalist={toggleCompare}
+                onGoToCompare={() => setActiveTab("compare")}
+                onOpenPlan={(id) => setSelectedId(id)}
+              />
+            )}
+
+            {/* 3D. VIEW: РЕЕСТР (Detoxed 4-Column Formal Table) */}
+            {passedView === "registry" && (
+              <>
+                <div className="registry-toolbar no-print">
+                  <div className="search-box">
+                    <IconSearch size={15} />
+                    <input
+                      type="text"
+                      className="search-input"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Поиск компании или категории..."
+                    />
+                  </div>
+
+                  <select
+                    className="select-ctrl"
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as typeof sortMode)}
+                    aria-label="Порядок рейтинга"
+                  >
+                    <option value="top_desc">От сильных к слабым (№ 1 → № {passedRanked.length})</option>
+                    <option value="tz_asc">От слабых к сильным (по ТЗ: № {passedRanked.length} → № 1)</option>
+                    <option value="capital_light">Мин. бюджет старта</option>
+                  </select>
+                </div>
+
+                <div className="deal-list-card">
+                  <div className="deal-list-head">
+                    <span>Модель и компания</span>
+                    <span>Выручка и рынок</span>
+                    <span>К1–К5 (мин. увер.)</span>
+                    <span>Старт и бюджет</span>
+                    <span>Индекс и срок</span>
+                    <span style={{ textAlign: "right" }}>Действия</span>
+                  </div>
+
+                  {registryRows.map((m) => {
+                    const isShort = shortlist.includes(m.id);
+                    const isTop3 = (m.rankFromTop || 99) <= 3 && !m.ownerDismissed;
+                    const isSolo = m.teamFitLabel === "Соло";
+                    const ruSector = localizeSector(m.sector);
+                    const shortVal = formatValuationShort(m.companyValuation);
+                    const minConf = getMinCriteriaConfidence(m);
+
+                    return (
+                      <div
+                        key={m.id}
+                        className={`deal-row ${m.ownerDismissed ? "dismissed" : ""}`}
+                        onClick={() => setSelectedId(m.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => e.key === "Enter" && setSelectedId(m.id)}
+                      >
+                        <div className="deal-col-model hide-mobile">
+                          <span className={`rank-num ${isTop3 ? "top" : ""}`}>№ {m.rankFromTop}</span>
+                          <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={36} />
+                          <div className="deal-text">
+                            <div className="deal-title-line">
+                              <span className="deal-company">{m.exampleCompany}</span>
+                              {m.isHeuristicFallback && (
+                                <span className="badge badge-warn">Оценка эвристикой (без LLM)</span>
+                              )}
+                              {m.isLiveScanned && !m.isHeuristicFallback && (
+                                <span className="badge badge-live">LIVE</span>
+                              )}
+                              {m.ownerDismissed && <span className="badge badge-fail">Отклонено</span>}
+                              {m.antipatternWarning && (
+                                <span className="badge badge-warn" title={m.antipatternWarning}>
+                                  <IconAlert size={10} /> Антипаттерн
+                                </span>
+                              )}
+                            </div>
+                            <div className="deal-meta-line">
+                              {ruSector} · <span className="mono">{shortVal}</span>
+                            </div>
                           </div>
-                          <span className={`rank-num ${isTop3 ? "top" : ""}`} style={{ flexShrink: 0 }}>
-                            #{m.rankFromTop}
+                        </div>
+
+                        <div className="deal-col-rev hide-mobile">
+                          <div className="deal-rev-check mono">
+                            {extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd)}
+                          </div>
+                          <div className="deal-meta-line">{trimClean(m.market, 28)}</div>
+                        </div>
+
+                        <div className="deal-col-crit hide-mobile">
+                          <span className="badge badge-pass mono">5/5</span>
+                          <span className="mono" style={{ fontSize: 11.8, color: "var(--ink-secondary)" }}>
+                            мин. {minConf}%
                           </span>
                         </div>
 
-                        <div style={{ fontSize: 13.4, fontWeight: 500, color: "var(--ink)", lineHeight: 1.42 }}>
-                          {m.name}
+                        <div className="deal-col-start hide-mobile">
+                          {isSolo && <span className="solo-dot" aria-hidden="true" />}
+                          <span>{isSolo ? "Соло" : "B2B-сейлз"}</span>
+                          <span className="start-sep">·</span>
+                          <span className="mono start-budget">~${m.minBudgetUsd}</span>
                         </div>
 
-                        {m.antipatternWarning && (
-                          <div style={{ fontSize: 11.5, color: "var(--warn)", background: "var(--warn-soft)", border: "1px solid var(--warn-border)", padding: "6px 9px", borderRadius: 7 }}>
-                            {m.antipatternWarning}
+                        <div className="deal-col-prob hide-mobile">
+                          <div className="prob-top-row">
+                            <span className="prob-pct">{m.adjustedProbability90d}</span>
+                            <span className="prob-days">{m.estimatedDaysRange}</span>
                           </div>
-                        )}
-
-                        <div>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-                            <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-muted)" }}>
-                              Шанс 1-й оплаты за 90 дней
-                            </span>
-                            <span className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--pass)" }}>
-                              {m.adjustedProbability90d}%
-                            </span>
-                          </div>
-                          <div className="prob-bar-track" style={{ height: 6, marginTop: 0 }}>
+                          <div className="prob-bar-track">
                             <div className="prob-bar-fill" style={{ width: `${m.adjustedProbability90d}%` }} />
                           </div>
                         </div>
 
-                        <div className="mobile-metrics-tray">
-                          <div className="mobile-tray-cell">
-                            <span className="mobile-tray-lbl">1-я оплата</span>
-                            <span className="mobile-tray-val mono">~{m.estimatedDaysToFirstPay} дн.</span>
-                          </div>
-                          <div className="mobile-tray-cell">
-                            <span className="mobile-tray-lbl">Бюджет теста</span>
-                            <span className="mobile-tray-val mono">~${m.minBudgetUsd}</span>
-                          </div>
-                          <div className="mobile-tray-cell">
-                            <span className="mobile-tray-lbl">Команда</span>
-                            <span className="mobile-tray-val" style={{ color: m.teamFitLabel === "Соло" ? "var(--pass)" : "var(--ink)" }}>
-                              {m.teamFitLabel === "Соло" ? "1 чел. (Соло)" : "Нужен сейлз"}
-                            </span>
-                          </div>
+                        <div className="row-actions hide-mobile" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className={`row-action-btn ${isShort ? "active" : ""}`}
+                            onClick={() => toggleShortlist(m.id)}
+                            title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
+                            aria-label="Шорт-лист"
+                          >
+                            <IconBookmark size={14} filled={isShort} />
+                          </button>
+                          <button
+                            type="button"
+                            className="row-action-btn row-action-arrow"
+                            onClick={() => setSelectedId(m.id)}
+                            title="План на 90 дней"
+                            aria-label="Открыть"
+                          >
+                            →
+                          </button>
                         </div>
 
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 2 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <span className="badge badge-pass" style={{ fontSize: 10.5 }}>5/5 критериев</span>
-                            <a
-                              href={m.sourceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              style={{ fontSize: 11.5, fontWeight: 600 }}
-                            >
-                              Источник ↗
-                            </a>
+                        {/* Mobile Card */}
+                        <div className="mobile-only-card-body">
+                          <div className="mobile-card-top">
+                            <div className="mobile-card-brand">
+                              <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={36} />
+                              <div className="deal-text">
+                                <div className="deal-title-line">
+                                  <span className="deal-company">{m.exampleCompany}</span>
+                                </div>
+                                <div className="deal-meta-line">
+                                  {ruSector} · <span className="mono">{shortVal}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <span className={`rank-num ${isTop3 ? "top" : ""}`} style={{ width: "auto" }}>
+                              № {m.rankFromTop}
+                            </span>
                           </div>
-                          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
-                            Открыть разбор →
-                          </span>
+
+                          <div className="mobile-card-mid">
+                            <div className="deal-col-start" style={{ fontSize: 13 }}>
+                              {isSolo && <span className="solo-dot" aria-hidden="true" />}
+                              <span>{isSolo ? "Соло" : "B2B-сейлз"}</span>
+                              <span className="start-sep">·</span>
+                              <span className="mono start-budget">~${m.minBudgetUsd}</span>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "baseline", gap: 7 }}>
+                              <span className="prob-pct">{m.adjustedProbability90d}</span>
+                              <span className="prob-days">{m.estimatedDaysRange}</span>
+                            </div>
+                          </div>
+
+                          <div className="prob-bar-track">
+                            <div className="prob-bar-fill" style={{ width: `${m.adjustedProbability90d}%` }} />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </>
         )}
@@ -999,99 +1384,151 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
             <div className="deal-list-card">
               <div className="deal-head-rejected">
-                <span>Сработал фильтр</span>
-                <span>Компания и модель</span>
+                <span>Фильтр</span>
+                <span>Компания</span>
                 <span>Причина отсева</span>
-                <span className="col-criteria-tablet-hide">К1–К5</span>
                 <span style={{ textAlign: "right" }}>Источник</span>
               </div>
 
-              {filteredRejected.map((m) => {
-                const c = m.criteria;
-                const flags = [
-                  c.c1_legal_online.passed,
-                  c.c2_recurring.passed,
-                  c.c3_no_custody_credit_ins.passed,
-                  c.c4_no_trading_gov.passed,
-                  c.c5_proven_300m.passed,
-                ];
-                return (
-                  <div
-                    key={m.id}
-                    className="deal-row-rejected"
-                    onClick={() => setSelectedId(m.id)}
-                    role="button"
-                    tabIndex={0}
-                  >
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                      {m.dynamicRejectCodes.map((code) => (
-                        <span key={code} className="badge badge-fail">
-                          <IconX size={10} /> {code}
-                        </span>
-                      ))}
-                    </div>
+              {filteredRejected.map((m) => (
+                <div
+                  key={m.id}
+                  className="deal-row-rejected"
+                  onClick={() => setSelectedId(m.id)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    {m.dynamicRejectCodes.map((code) => (
+                      <span key={code} className="badge badge-fail">
+                        <IconX size={10} /> {code}
+                      </span>
+                    ))}
+                  </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                      <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={34} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                          {m.exampleCompany}{" "}
-                          <span className="mono" style={{ fontWeight: 500, fontSize: 11.5, color: "var(--ink-muted)" }}>
-                            ({formatValuationShort(m.companyValuation)})
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 12.2, color: "var(--ink-secondary)", marginTop: 2 }}>
-                          {m.name}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ fontSize: 12.4, color: "var(--ink-secondary)" }}>
-                      {m.primaryRejectReason || "Отключена запретом платёжного сплита в стратегии."}
-                    </div>
-
-                    <div className="col-criteria-tablet-hide hide-mobile">
-                      <div className="signal-bars">
-                        {flags.map((ok, idx) => (
-                          <span key={idx} className={`signal-bar ${ok ? "" : "off"}`} style={{ height: ok ? 14 : 7 }} />
-                        ))}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{ textAlign: "right", fontSize: 12 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <a href={m.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>
-                        {m.companyDomain.slice(0, 14)} ↗
-                      </a>
-                      <div className="mono" style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>
-                        {m.sourceDate}
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                    <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={34} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="deal-company">{m.exampleCompany}</div>
+                      <div className="deal-meta-line">
+                        {localizeSector(m.sector)} · <span className="mono">{formatValuationShort(m.companyValuation)}</span>
                       </div>
                     </div>
                   </div>
-                );
-              })}
+
+                  <div style={{ fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.45 }}>
+                    {m.primaryRejectReason || "Отключена запретом платёжного сплита в стратегии."}
+                  </div>
+
+                  <div className="rejected-source-cell" onClick={(e) => e.stopPropagation()}>
+                    <a
+                      href={m.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rejected-source-link"
+                      title={m.sourceTitle}
+                    >
+                      {m.companyDomain} ↗
+                    </a>
+                    <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>
+                      {m.sourceDate}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </>
         )}
 
         {/* ============================================================
-            TAB 3: COMPARE & SHORTLIST
+            TAB 3: COMPARE, KAI DECISION MEMO & SHORTLIST
            ============================================================ */}
         {activeTab === "compare" && (
           <div className="compare-grid">
-            <div className="memo-card">
-              <div style={{ marginBottom: 14 }}>
-                <h3 style={{ marginBottom: 2 }}>Сравнение выбранных моделей (до 4 ниш)</h3>
-                <div style={{ fontSize: 12.2, color: "var(--ink-muted)" }}>
-                  Отмечайте чекбоксы в списке рейтинга, чтобы сопоставить бюджет, срок 1-й оплаты и клин входа.
+            {/* KAI DECISION MEMO (Shown when 2+ finalists are selected) */}
+            {decisionMemo && (
+              <section className="decision-memo-card">
+                <div className="decision-memo-head">
+                  <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/images/kai-avatar.jpg?v=3" alt="Кай" className="kai-head-avatar" />
+                    <div>
+                      <div className="kpi-lbl" style={{ color: "#93C5FD" }}>
+                        Вердикт Кая · Выбор 1 финалиста
+                      </div>
+                      <h3 style={{ color: "#FFFFFF", fontSize: 19, marginTop: 2 }}>
+                        {decisionMemo.headline}
+                      </h3>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: "#FFFFFF", color: "#111827", borderColor: "#FFFFFF" }}
+                    onClick={() => setSelectedId(decisionMemo.winner.id)}
+                  >
+                    Открыть план {decisionMemo.winner.exampleCompany} →
+                  </button>
                 </div>
+
+                <div className="decision-memo-body">
+                  <ul className="decision-reasons">
+                    {decisionMemo.reasons.map((r, idx) => (
+                      <li key={idx}>{r}</li>
+                    ))}
+                  </ul>
+
+                  <div className="decision-postponed">
+                    {decisionMemo.postponed.map((p) => (
+                      <div key={p.model.id} className="decision-postponed-item">
+                        <strong>№ {p.model.rankFromTop} {p.model.exampleCompany}:</strong>{" "}
+                        <span>{p.reason}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            <div className="memo-card">
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  marginBottom: 16,
+                }}
+              >
+                <div>
+                  <h3 style={{ marginBottom: 3 }}>Сравнение финалистов (до 4 моделей)</h3>
+                  <div style={{ fontSize: 12.8, color: "var(--ink-muted)" }}>
+                    Отбирайте модели через «Колоду» или добавляйте вручную ниже.
+                  </div>
+                </div>
+                {availableToCompare.length > 0 && (
+                  <select
+                    className="select-ctrl"
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) toggleCompare(e.target.value);
+                    }}
+                    aria-label="Добавить модель в сравнение"
+                  >
+                    <option value="">+ Добавить модель...</option>
+                    {availableToCompare.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        № {m.rankFromTop} {m.exampleCompany} ({m.adjustedProbability90d}/100)
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {compareModels.length === 0 ? (
                 <div style={{ color: "var(--ink-muted)", padding: "16px 0" }}>
-                  Отметьте 2–4 модели на вкладке «Рейтинг».
+                  Отберите 2–4 финалиста в режиме «Колода» или выберите модели из списка выше.
                 </div>
               ) : (
                 <>
@@ -1104,7 +1541,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                             <th key={m.id}>
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                                 <span style={{ color: "var(--ink)" }}>
-                                  #{m.rankFromTop || "-"} {m.exampleCompany}
+                                  № {m.rankFromTop || "-"} {m.exampleCompany}
                                 </span>
                                 <button
                                   type="button"
@@ -1120,43 +1557,42 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                       </thead>
                       <tbody>
                         <tr>
-                          <td style={{ fontWeight: 600 }}>Шанс и срок 1-й оплаты</td>
+                          <td style={{ fontWeight: 500 }}>Индекс 90 дн. и срок</td>
                           {compareModels.map((m) => (
                             <td key={m.id}>
-                              <span className="badge badge-pass mono">{m.adjustedProbability90d}%</span>{" "}
+                              <span className="mono" style={{ fontWeight: 600 }}>{m.adjustedProbability90d}/100</span>{" "}
                               <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                                ~{m.estimatedDaysToFirstPay} дн.
+                                {m.estimatedDaysRange}
                               </span>
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 600 }}>Capital-Light · Команда</td>
+                          <td style={{ fontWeight: 500 }}>Старт · Бюджет</td>
                           {compareModels.map((m) => (
                             <td key={m.id}>
-                              <span className="badge mono">~${m.minBudgetUsd}</span>{" "}
-                              <span className="badge">{m.teamFitLabel}</span>
+                              <span>{m.teamFitLabel}</span> · <span className="mono">~${m.minBudgetUsd}</span>
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 600 }}>Формат выручки</td>
+                          <td style={{ fontWeight: 500 }}>Формат выручки</td>
                           {compareModels.map((m) => (
-                            <td key={m.id} style={{ fontSize: 12.5 }}>{m.revenueFormat}</td>
+                            <td key={m.id} style={{ fontSize: 13 }}>{m.revenueFormat}</td>
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 600 }}>Клин против гиганта</td>
+                          <td style={{ fontWeight: 500 }}>Клин против гиганта</td>
                           {compareModels.map((m) => (
-                            <td key={m.id} style={{ fontSize: 12.3, color: "var(--ink-secondary)" }}>
+                            <td key={m.id} style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
                               {m.blueprint90d?.wedgeAgainstGiant || "—"}
                             </td>
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 600 }}>Точка отказа</td>
+                          <td style={{ fontWeight: 500 }}>Точка отказа</td>
                           {compareModels.map((m) => (
-                            <td key={m.id} style={{ fontSize: 12.3, color: "var(--warn)" }}>
+                            <td key={m.id} style={{ fontSize: 13, color: "var(--warn)" }}>
                               {m.failurePoint}
                             </td>
                           ))}
@@ -1169,15 +1605,15 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                     {compareModels.map((m) => (
                       <div key={m.id} className="info-panel" style={{ display: "grid", gap: 6 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <span className="rank-pill top1">#{m.rankFromTop} {m.exampleCompany}</span>
-                          <span className="badge badge-pass mono">
-                            {m.adjustedProbability90d}% · ~{m.estimatedDaysToFirstPay} дн. · ~${m.minBudgetUsd}
+                          <span className="rank-pill top1">№ {m.rankFromTop} {m.exampleCompany}</span>
+                          <span className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                            {m.adjustedProbability90d}/100 · {m.estimatedDaysRange} · ~${m.minBudgetUsd}
                           </span>
                         </div>
                         <button type="button" className="model-title-btn" onClick={() => setSelectedId(m.id)}>
                           {m.name}
                         </button>
-                        <div style={{ fontSize: 12, color: "var(--warn)" }}>{m.failurePoint}</div>
+                        <div style={{ fontSize: 12.5, color: "var(--warn)" }}>{m.failurePoint}</div>
                       </div>
                     ))}
                   </div>
@@ -1187,7 +1623,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
 
             {/* SHORTLIST */}
             <div className="memo-card">
-              <h3>Шорт-лист собственника ({shortlistedModels.length})</h3>
+              <h3>Шорт-лист ({shortlistedModels.length})</h3>
               {shortlistedModels.length === 0 ? (
                 <div style={{ color: "var(--ink-muted)" }}>
                   Нажмите на значок закладки у любой модели, чтобы отложить её в шорт-лист запуска.
@@ -1203,14 +1639,14 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                     >
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span className="rank-pill top1">#{m.rankFromTop || "-"}</span>
+                          <span className="rank-pill top1">№ {m.rankFromTop || "-"}</span>
                           <strong>{m.exampleCompany}</strong>
-                          <span style={{ color: "var(--ink-secondary)" }}>{m.name}</span>
-                          <span className="badge badge-pass mono">{m.adjustedProbability90d}%</span>
-                          <span className="badge mono">~${m.minBudgetUsd}</span>
+                          <span style={{ color: "var(--ink-muted)" }}>{localizeSector(m.sector)}</span>
+                          <span className="mono" style={{ fontWeight: 600 }}>{m.adjustedProbability90d}/100</span>
+                          <span className="mono" style={{ color: "var(--ink-muted)" }}>~${m.minBudgetUsd}</span>
                         </div>
                         {notes[m.id] && (
-                          <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
+                          <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 4 }}>
                             Заметка: {notes[m.id]}
                           </div>
                         )}
@@ -1234,30 +1670,51 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         )}
 
         {/* ============================================================
-            TAB 4: ARCHITECTURE, AUDIT & LIMITATIONS
+            TAB 4: SYSTEM, TELEGRAM BRIEFING & METHODOLOGY
            ============================================================ */}
         {activeTab === "audit" && <MethodologyAuditTab passedModels={passedRanked} />}
 
-        {/* SLIDE-OVER DOSSIER */}
-        <ModelDossierDrawer
-          model={selectedModel}
-          onClose={() => setSelectedId(null)}
-          isShortlisted={selectedModel ? shortlist.includes(selectedModel.id) : false}
-          onToggleShortlist={toggleShortlist}
-          ownerNote={selectedModel ? notes[selectedModel.id] || "" : ""}
-          onSaveNote={saveNote}
-          onDismissWithReason={dismissModelWithReason}
-          onRestoreDismissed={restoreDismissedModel}
-        />
-
-        {/* LIVE SCANNER MODAL */}
-        <LiveScannerModal
-          open={scannerOpen}
-          onClose={() => setScannerOpen(false)}
-          existingCompanyNames={allModels.map((m) => m.exampleCompany)}
-          onAddCards={handleAddScannedCards}
-        />
+        {/* Background listener so Dossier "Спросить Кая" works when not in Top-3 view */}
+        {!(activeTab === "passed" && passedView === "top3" && focusedTopModel) && (
+          <KaiAssistantWidget
+            inlineMode={false}
+            totalModels={allModels.length}
+            passedModels={passedRanked}
+            filteredModels={walletFiltered}
+            rejectedModels={rejectedList}
+            focusedModel={focusedTopModel}
+            neighborModel={neighborTopModel}
+            activeDrawerModel={selectedModel}
+            strategyLabel={teamFilter === "sales" ? "Команда + B2B-сейлз" : "1 специалист · Self-Serve"}
+            budgetLabel={budgetText}
+            teamLabel={teamText}
+            daysLabel={daysText}
+            onOpenModel={(id) => setSelectedId(id)}
+          />
+        )}
       </main>
+
+      {/* UNIFIED 90-DAY PLAN DRAWER */}
+      <ModelDossierDrawer
+        model={selectedModel}
+        onClose={() => setSelectedId(null)}
+        isShortlisted={selectedModel ? shortlist.includes(selectedModel.id) : false}
+        onToggleShortlist={toggleShortlist}
+        isCompared={selectedModel ? compareIds.includes(selectedModel.id) : false}
+        onToggleCompare={toggleCompare}
+        ownerNote={selectedModel ? notes[selectedModel.id] || "" : ""}
+        onSaveNote={saveNote}
+        onDismissWithReason={dismissModelWithReason}
+        onRestoreDismissed={restoreDismissedModel}
+      />
+
+      {/* LIVE SCANNER MODAL */}
+      <LiveScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        existingCompanyNames={allModels.map((m) => m.exampleCompany)}
+        onAddCards={handleAddScannedCards}
+      />
 
       {/* NATIVE MOBILE STICKY BOTTOM TAB BAR */}
       <nav className="mobile-bottom-nav no-print" aria-label="Мобильная навигация">
@@ -1267,8 +1724,8 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
           onClick={() => setActiveTab("passed")}
         >
           <IconCheck size={16} />
-          <span>Рейтинг</span>
-          <span className="mob-nav-badge">{passedRanked.length}</span>
+          <span>Запуск</span>
+          <span className="mob-nav-badge">{walletFiltered.length}</span>
         </button>
         <button
           type="button"
@@ -1303,7 +1760,6 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
         >
           <IconRadar size={16} />
           <span>Система</span>
-          <span className="mob-nav-badge">v2</span>
         </button>
       </nav>
     </>
