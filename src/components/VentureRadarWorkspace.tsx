@@ -144,7 +144,7 @@ export default function VentureRadarWorkspace({
   const [rejFilter, setRejFilter] = useState("ALL");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focusedTopId, setFocusedTopId] = useState<string>("bm-01-missed-call-sms-local");
+  const [focusedTopId, setFocusedTopId] = useState<string>("");
   const [calcPopoverOpen, setCalcPopoverOpen] = useState(false);
   const calcPopoverRef = React.useRef<HTMLDivElement | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -152,7 +152,7 @@ export default function VentureRadarWorkspace({
   const [funnelStats, setFunnelStats] = useState<DiscoveryFunnelStats>(
     () =>
       initialFunnelStats || {
-        rawScanned: 148,
+        rawScanned: 420,
         screened: initialModels.length,
         passed: initialModels.filter((m) => m.passedAll).length,
         rejected: initialModels.filter((m) => !m.passedAll).length,

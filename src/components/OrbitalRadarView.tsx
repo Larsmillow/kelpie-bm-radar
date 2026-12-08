@@ -125,10 +125,10 @@ export default function OrbitalRadarView({
     const slow = sortedPassed.filter((m) => m.estimatedDaysToFirstPay > 60);
 
     return [
-      ...placeRingNodes(fast, 72, 10, 44, "fast", false, matchingIds),
-      ...placeRingNodes(mid, 148, 13, 46, "mid", false, matchingIds),
-      ...placeRingNodes(slow, 220, 10, 46, "slow", false, matchingIds),
-      ...placeRingNodes(rejectedModels, 312, 0, 30, "shield", true, matchingIds),
+      ...placeRingNodes(fast, 72, 12, 36, "fast", false, matchingIds),
+      ...placeRingNodes(mid, 148, 17, 32, "mid", false, matchingIds),
+      ...placeRingNodes(slow, 220, 14, 32, "slow", false, matchingIds),
+      ...placeRingNodes(rejectedModels, 312, 11, 18, "shield", true, matchingIds),
     ];
   }, [sortedPassed, rejectedModels, matchingIds]);
 
@@ -260,7 +260,7 @@ export default function OrbitalRadarView({
                   company={node.model.exampleCompany}
                   size={28}
                 />
-                {node.inFilter && (
+                {node.inFilter && ((node.model.rankFromTop || 99) <= 8 || isSelected) && (
                   <span className="orbital-node-tag">{node.model.exampleCompany}</span>
                 )}
               </button>

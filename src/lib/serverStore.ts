@@ -4,6 +4,7 @@ import { BusinessModelCard, DiscoveryFunnelStats } from "@/types/radar";
 
 export interface StorageStatus {
   configured: boolean;
+  connected: boolean;
   provider: "upstash" | "vercel_kv" | "memory";
   label: string;
 }
@@ -20,7 +21,7 @@ interface GlobalMemoryStore {
 const KEY_CUSTOM_MODELS = "vr:custom_models:v1";
 const KEY_FUNNEL_STATS = "vr:funnel_stats:v1";
 const KEY_TG_RECENT_IDS = "vr:tg_recent_ids:v1";
-const BASE_RAW_SCANNED_SEED = 148;
+const BASE_RAW_SCANNED_SEED = 420;
 const MAX_STORED_CUSTOM_MODELS = 120;
 const MAX_TG_RECENT_ENTRIES = 20;
 
@@ -68,12 +69,14 @@ export function getStorageStatus(): StorageStatus {
   if (!cfg) {
     return {
       configured: false,
+      connected: false,
       provider: "memory",
       label: "Резервный кэш в памяти (Redis не подключён)",
     };
   }
   return {
     configured: true,
+    connected: true,
     provider: cfg.provider,
     label: "Облачная БД: Upstash Redis (подключена)",
   };
