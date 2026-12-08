@@ -184,14 +184,19 @@ export default function KaiAssistantWidget({
           }
         : null;
 
+      const isCasualGreeting =
+        /^(привет|хай|здравствуй|добр|как дела|чё как|че как|hi|hello|hey|кто ты|что умеешь)/i.test(clean) &&
+        clean.length < 40;
+      const outboundMessage =
+        mode === "inline" && perspective === "skeptic" && !isCasualGreeting
+          ? `[Ракурс: Скептик — разбери слабые места и где сделка сломается] ${clean}`
+          : clean;
+
       const res = await fetch("/api/kai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message:
-            mode === "inline" && perspective === "skeptic"
-              ? `[Ракурс: Скептик — разбери слабые места и где сделка сломается] ${clean}`
-              : clean,
+          message: outboundMessage,
           history: nextHistory.slice(-8).map((m) => ({ role: m.role, content: m.content })),
           snapshot: {
             totalModels,
@@ -408,7 +413,7 @@ export default function KaiAssistantWidget({
               <span className="ai-disclaimer-badge dark">{AI_VERDICT_BADGE}</span>
             </div>
             <p className="kai-obs-verdict">
-              {loading && !drawerOpen ? "Сверяю цифры и риски..." : compactVerdict}
+              {loading && !drawerOpen ? "Кай печатает..." : compactVerdict}
             </p>
           </div>
 
@@ -554,7 +559,7 @@ export default function KaiAssistantWidget({
               {loading && (
                 <div className="kai-msg assistant">
                   <div className="kai-msg-bubble" style={{ color: "var(--ink-muted)" }}>
-                    Сверяю цифры по базе...
+                    Кай думает...
                   </div>
                 </div>
               )}

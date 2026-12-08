@@ -64,6 +64,7 @@ function buildKaiPrompt(snap?: RadarSnapshot): string {
 3. Всегда опирайся ТОЛЬКО на реальные цифры и компании из сводки ниже. Категорически ЗАПРЕЩЕНО выдумывать статистику, несуществующие компании или произвольные проценты бенчмарков (например, «отток 5–7%», «маржа 80%», «конверсия X%»), которых нет в сводке — без подтверждённой цифры формулируй риск качественно.
 4. Всегда пиши букву «ё». Если вопрос про выбор модели — называй конкретную компанию, её процент за 90 дней, срок в днях, бюджет в $ и главную точку отказа, чтобы не наступить на грабли.
 5. Если уместно подсказать открыть конкретную модель в интерфейсе — в самом конце добавь тег [OPEN:id_модели] (например [OPEN:bm-01-missed-call-sms-local]), пользователь сразу увидит её карточку.
+6. Если пользователь просто здоровается или пишет не по теме («привет», «как дела», «кто ты», «что умеешь») — ответь живо, по-человечески и с лёгкой иронией в 1–2 коротких предложения без вываливания цифр из базы; в конце ненавязчиво предложи разобрать текущую модель ${snap?.activeModel?.company || "из рейтинга"}.
 
 АКТУАЛЬНАЯ СВОДКА РАДАРА:
 - Всего проверено моделей: ${snap?.totalModels ?? 36}, прошли 5 критериев: ${snap?.passedCount ?? 22}, отсеяны: ${snap?.rejectedCount ?? 14}.
@@ -111,7 +112,40 @@ export async function POST(req: NextRequestLike) {
 
     const systemPrompt = buildKaiPrompt(body?.snapshot);
 
-    // 1. Gemini 3 Flash Preview (fast + witty)
+    // 1. Groq primary (fast ~1s globally, openai/gpt-oss-120b with enough token budget for reasoning + answer)
+    const groqKey = (process.env.GROQ_API_KEY || "").trim();
+    if (groqKey) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-oss-120b",
+            temperature: 0.8,
+            max_tokens: 750,
+            messages: [
+              { role: "system", content: systemPrompt },
+              ...history,
+              { role: "user", content: message },
+            ],
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const txt = data?.choices?.[0]?.message?.content || "";
+          const parsed = cleanReply(String(txt));
+          if (parsed.reply) return NextResponse.json(parsed);
+        }
+      } catch {
+        // fallback to Gemini
+      }
+    }
+
+    // 2. Gemini 3 Flash Preview fallback
     const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
     if (geminiKey) {
       try {
@@ -132,11 +166,11 @@ export async function POST(req: NextRequestLike) {
               contents,
               generationConfig: {
                 temperature: 0.85,
-                maxOutputTokens: 320,
+                maxOutputTokens: 360,
                 thinkingConfig: { thinkingBudget: 0 },
               },
             }),
-            signal: AbortSignal.timeout(7000),
+            signal: AbortSignal.timeout(6000),
           }
         );
         if (res.ok) {
@@ -150,40 +184,7 @@ export async function POST(req: NextRequestLike) {
           if (parsed.reply) return NextResponse.json(parsed);
         }
       } catch {
-        // fallback to Groq
-      }
-    }
-
-    // 2. Groq fallback (openai/gpt-oss-120b)
-    const groqKey = (process.env.GROQ_API_KEY || "").trim();
-    if (groqKey) {
-      try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${groqKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "openai/gpt-oss-120b",
-            temperature: 0.8,
-            max_tokens: 320,
-            messages: [
-              { role: "system", content: systemPrompt },
-              ...history,
-              { role: "user", content: message },
-            ],
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const txt = data?.choices?.[0]?.message?.content || "";
-          const parsed = cleanReply(String(txt));
-          if (parsed.reply) return NextResponse.json(parsed);
-        }
-      } catch {
-        // fallback
+        // deterministic fallback below
       }
     }
 
