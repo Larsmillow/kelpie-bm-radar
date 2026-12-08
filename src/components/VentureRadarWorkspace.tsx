@@ -22,7 +22,13 @@ import {
   IconSearch,
   IconSun,
   IconX,
+  NavCompareIcon,
+  NavLaunchIcon,
+  NavRejectedIcon,
+  NavScanIcon,
+  NavSystemIcon,
 } from "./Icons";
+import InstallAppButton from "./InstallAppButton";
 import ModelDossierDrawer from "./ModelDossierDrawer";
 import LiveScannerModal from "./LiveScannerModal";
 import MethodologyAuditTab from "./MethodologyAuditTab";
@@ -827,6 +833,8 @@ export default function VentureRadarWorkspace({
             <button type="button" className="btn btn-primary hide-mobile" onClick={() => openScanner("single")}>
               <IconPlus size={14} /> <span>Сканировать</span>
             </button>
+            <InstallAppButton variant="desktop-header" />
+            <InstallAppButton variant="mobile-header" />
             <button
               type="button"
               className="btn btn-icon hide-mobile"
@@ -2260,50 +2268,61 @@ export default function VentureRadarWorkspace({
         onAddCards={handleAddScannedCards}
       />
 
-      {/* NATIVE MOBILE STICKY BOTTOM TAB BAR */}
+      {/* FLAGSHIP GLASSMORPHIC MOBILE DOCK */}
       <nav className="mobile-bottom-nav no-print" aria-label="Мобильная навигация">
         <button
           type="button"
           className={`mob-nav-btn ${activeTab === "passed" ? "active" : ""}`}
           onClick={() => setActiveTab("passed")}
         >
-          <IconCheck size={16} />
-          <span>Запуск</span>
-          <span className="mob-nav-badge">{walletFiltered.length}</span>
+          <span className="mob-nav-icon-wrap">
+            <NavLaunchIcon active={activeTab === "passed"} size={20} />
+            <span className="mob-nav-badge">{walletFiltered.length}</span>
+          </span>
+          <span className="mob-nav-label">Запуск</span>
         </button>
         <button
           type="button"
           className={`mob-nav-btn ${activeTab === "rejected" ? "active" : ""}`}
           onClick={() => setActiveTab("rejected")}
         >
-          <IconX size={16} />
-          <span>Отсев</span>
-          <span className="mob-nav-badge">{rejectedList.length}</span>
+          <span className="mob-nav-icon-wrap">
+            <NavRejectedIcon active={activeTab === "rejected"} size={20} />
+            <span className="mob-nav-badge">{rejectedList.length}</span>
+          </span>
+          <span className="mob-nav-label">Отсев</span>
         </button>
         <button
           type="button"
           className="mob-nav-btn scan-cta"
           onClick={() => openScanner("single")}
+          aria-label="Сканировать бизнес-модель"
         >
-          <IconPlus size={18} />
-          <span>Скан</span>
+          <span className="mob-nav-icon-wrap">
+            <NavScanIcon size={20} />
+          </span>
+          <span className="mob-nav-label">Скан</span>
         </button>
         <button
           type="button"
           className={`mob-nav-btn ${activeTab === "compare" ? "active" : ""}`}
           onClick={() => setActiveTab("compare")}
         >
-          <IconBookmark size={16} filled={activeTab === "compare"} />
-          <span>Сравн.</span>
-          <span className="mob-nav-badge">{compareModels.length}</span>
+          <span className="mob-nav-icon-wrap">
+            <NavCompareIcon active={activeTab === "compare"} size={20} />
+            <span className="mob-nav-badge">{compareModels.length}</span>
+          </span>
+          <span className="mob-nav-label">Сравн.</span>
         </button>
         <button
           type="button"
           className={`mob-nav-btn ${activeTab === "audit" ? "active" : ""}`}
           onClick={() => setActiveTab("audit")}
         >
-          <IconRadar size={16} />
-          <span>Система</span>
+          <span className="mob-nav-icon-wrap">
+            <NavSystemIcon active={activeTab === "audit"} size={20} />
+          </span>
+          <span className="mob-nav-label">Система</span>
         </button>
       </nav>
     </>

@@ -1,32 +1,44 @@
-import type { Metadata } from "next";
-import { JetBrains_Mono, Manrope, Onest } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { JetBrains_Mono, Onest } from "next/font/google";
 import "./globals.css";
-
-const manrope = Manrope({
-  subsets: ["cyrillic", "latin"],
-  weight: ["600", "700", "800"],
-  variable: "--font-manrope",
-  display: "swap",
-});
 
 const onest = Onest({
   subsets: ["cyrillic", "latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-onest",
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["cyrillic", "latin"],
-  weight: ["500", "600"],
+  weight: ["400", "500", "600"],
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F8FAFC" },
+    { media: "(prefers-color-scheme: dark)", color: "#0F172A" },
+  ],
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "Venture Radar — Отбор и запуск глобальных бизнес-моделей",
   description:
     "Система отбора зарубежных бизнес-моделей по 5 критериям и оценки шанса первой оплаты за 90 дней.",
+  applicationName: "Venture Radar",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Venture Radar",
+  },
+  formatDetection: {
+    telephone: false,
+  },
 };
 
 export default function RootLayout({
@@ -38,7 +50,7 @@ export default function RootLayout({
     <html
       lang="ru"
       data-theme="light"
-      className={`${manrope.variable} ${onest.variable} ${jetbrainsMono.variable}`}
+      className={`${onest.variable} ${jetbrainsMono.variable}`}
     >
       <body>{children}</body>
     </html>

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { DiscoveryFunnelStats } from "@/types/radar";
 import { AI_VERDICT_BADGE, HEURISTIC_DISCLAIMER } from "@/lib/formatters";
 import { EvaluatedModel } from "@/lib/scoring";
+import InstallAppButton from "./InstallAppButton";
 
 interface StorageStatusInfo {
   configured: boolean;
@@ -182,6 +183,9 @@ export default function MethodologyAuditTab({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      {/* PWA App Install Card (Desktop + Mobile) */}
+      <InstallAppButton variant="card" />
+
       {/* Live Discovery Funnel + Server KV Persistence Bar */}
       <section className="memo-card">
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12 }}>

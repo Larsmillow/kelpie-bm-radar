@@ -525,6 +525,11 @@ export default function ModelDossierDrawer({
                       </ul>
                     </div>
                   </div>
+
+                  <details className="prompt-preview-details">
+                    <summary>Промпт MVP для Cursor / Claude Code (JetBrains Mono)</summary>
+                    <pre className="prompt-code">{scissors.cursorPrompt}</pre>
+                  </details>
                 </section>
               )}
 

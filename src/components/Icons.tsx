@@ -140,3 +140,101 @@ export function IconSun({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+export function IconInstallApp({ size = 15, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <rect x="5" y="2" width="14" height="20" rx="2.8" />
+      <path d="M12 7v6.5" />
+      <polyline points="9.2 10.8 12 13.6 14.8 10.8" />
+      <line x1="10" y1="18" x2="14" y2="18" />
+    </svg>
+  );
+}
+
+export function IconIosShare({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M12 3v11.5" />
+      <polyline points="8 7 12 3 16 7" />
+      <path d="M5 12.5v6.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6.5" />
+    </svg>
+  );
+}
+
+interface NavTabIconProps {
+  active?: boolean;
+  size?: number;
+}
+
+export function NavLaunchIcon({ active = false, size = 20 }: NavTabIconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon
+        points="12 3 19.5 19.5 12 15.8 4.5 19.5 12 3"
+        fill={active ? "currentColor" : "none"}
+        fillOpacity={active ? 0.2 : 0}
+      />
+      <line x1="12" y1="3" x2="12" y2="15.8" />
+    </svg>
+  );
+}
+
+export function NavRejectedIcon({ active = false, size = 20 }: NavTabIconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path
+        d="M12 3L4.5 6.2v5.4c0 4.5 3.2 8.4 7.5 9.6 4.3-1.2 7.5-5.1 7.5-9.6V6.2L12 3z"
+        fill={active ? "currentColor" : "none"}
+        fillOpacity={active ? 0.2 : 0}
+      />
+      <line x1="8.8" y1="9" x2="15.2" y2="15.4" />
+    </svg>
+  );
+}
+
+export function NavScanIcon({ size = 20 }: NavTabIconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="8.5" fill="currentColor" fillOpacity="0.16" />
+      <line x1="12" y1="8.2" x2="12" y2="15.8" />
+      <line x1="8.2" y1="12" x2="15.8" y2="12" />
+    </svg>
+  );
+}
+
+export function NavCompareIcon({ active = false, size = 20 }: NavTabIconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect
+        x="4"
+        y="4.5"
+        width="6.5"
+        height="15"
+        rx="1.8"
+        fill={active ? "currentColor" : "none"}
+        fillOpacity={active ? 0.22 : 0}
+      />
+      <rect
+        x="13.5"
+        y="4.5"
+        width="6.5"
+        height="15"
+        rx="1.8"
+        fill={active ? "currentColor" : "none"}
+        fillOpacity={active ? 0.22 : 0}
+      />
+    </svg>
+  );
+}
+
+export function NavSystemIcon({ active = false, size = 20 }: NavTabIconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
+      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
+      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
+      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" fill={active ? "currentColor" : "none"} fillOpacity={active ? 0.22 : 0} />
+    </svg>
+  );
+}
