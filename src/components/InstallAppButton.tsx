@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useLocale } from "@/lib/i18n";
 import { IconCheck, IconInstallApp, IconIosShare, IconX } from "./Icons";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -51,6 +52,9 @@ function initPwaListeners() {
 }
 
 export default function InstallAppButton({ variant = "desktop-header" }: Props) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+
   const [hasNativePrompt, setHasNativePrompt] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIos, setIsIos] = useState(false);
@@ -121,7 +125,13 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
     setTimeout(() => setCopiedUrl(false), 2400);
   }
 
-  const buttonLabel = isInstalled ? "Установлено" : "На экран";
+  const buttonLabel = isInstalled
+    ? isEn
+      ? "Installed"
+      : "Установлено"
+    : isEn
+    ? "Install"
+    : "На экран";
 
   return (
     <>
@@ -132,7 +142,11 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
           onClick={handleInstallClick}
           title={
             hasNativePrompt
-              ? "Установить Venture Radar на рабочий стол в 1 клик"
+              ? isEn
+                ? "Install Venture Radar to your desktop in 1 click"
+                : "Установить Venture Radar на рабочий стол в 1 клик"
+              : isEn
+              ? "Add Venture Radar to your home screen"
               : "Добавить Venture Radar на экран устройства"
           }
         >
@@ -146,7 +160,7 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
           type="button"
           className={`btn show-mobile-flex install-mob-btn ${isInstalled ? "installed" : ""}`}
           onClick={handleInstallClick}
-          title="Добавить приложение на главный экран"
+          title={isEn ? "Add app to home screen" : "Добавить приложение на главный экран"}
         >
           {isInstalled ? <IconCheck size={13} /> : <IconInstallApp size={13} />}
           <span>{buttonLabel}</span>
@@ -167,11 +181,17 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
               />
               <div style={{ minWidth: 0 }}>
                 <div className="kpi-lbl" style={{ marginBottom: 3 }}>
-                  Приложение на экран · PWA
+                  {isEn ? "Home Screen App · PWA" : "Приложение на экран · PWA"}
                 </div>
-                <h3 style={{ marginBottom: 3 }}>Установите Venture Radar как отдельное приложение</h3>
+                <h3 style={{ marginBottom: 3 }}>
+                  {isEn
+                    ? "Install Venture Radar as a standalone app"
+                    : "Установите Venture Radar как отдельное приложение"}
+                </h3>
                 <p style={{ fontSize: 12.8, color: "var(--ink-secondary)", lineHeight: 1.45 }}>
-                  Моментальный запуск с рабочего стола Windows / macOS или главного экрана iPhone / Android без вкладки браузера.
+                  {isEn
+                    ? "Instant launch from your Windows/macOS desktop or iPhone/Android home screen with no browser chrome."
+                    : "Моментальный запуск с рабочего стола Windows / macOS или главного экрана iPhone / Android без вкладки браузера."}
                 </p>
               </div>
             </div>
@@ -182,7 +202,19 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
               onClick={handleInstallClick}
             >
               <IconInstallApp size={15} />
-              <span>{isInstalled ? "Установлено ✓" : hasNativePrompt ? "Установить в 1 клик" : "На экран"}</span>
+              <span>
+                {isInstalled
+                  ? isEn
+                    ? "Installed ✓"
+                    : "Установлено ✓"
+                  : hasNativePrompt
+                  ? isEn
+                    ? "Install in 1 Click"
+                    : "Установить в 1 клик"
+                  : isEn
+                  ? "Install App"
+                  : "На экран"}
+              </span>
             </button>
           </div>
         </section>
@@ -195,7 +227,7 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
             className="install-modal-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label="Установка Venture Radar на экран"
+            aria-label={isEn ? "Install Venture Radar app" : "Установка Venture Radar на экран"}
             onClick={(e) => {
               if (e.target === e.currentTarget) setModalOpen(false);
             }}
@@ -215,7 +247,11 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
                     <div className="install-sheet-title">Venture Radar</div>
                     <div className="install-sheet-sub">
                       {isIos
-                        ? "Установка на iPhone и iPad (iOS)"
+                        ? isEn
+                          ? "Install on iPhone & iPad (iOS)"
+                          : "Установка на iPhone и iPad (iOS)"
+                        : isEn
+                        ? "Install on desktop or mobile home screen"
                         : "Установка на рабочий стол или экран смартфона"}
                     </div>
                   </div>
@@ -224,7 +260,7 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
                   type="button"
                   className="install-sheet-close"
                   onClick={() => setModalOpen(false)}
-                  aria-label="Закрыть окно установки"
+                  aria-label={isEn ? "Close install dialog" : "Закрыть окно установки"}
                 >
                   <IconX size={16} />
                 </button>
@@ -234,24 +270,34 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
                 <div className="install-steps">
                   {isTelegram && (
                     <div className="install-tg-note">
-                      Вы открыли приложение внутри Telegram — для установки откройте эту ссылку в Safari.
+                      {isEn
+                        ? "You opened this inside Telegram — open the link in Safari to install the app."
+                        : "Вы открыли приложение внутри Telegram — для установки откройте эту ссылку в Safari."}
                     </div>
                   )}
                   <div className="install-step-row">
                     <span className="install-step-num">1</span>
                     <div className="install-step-body">
-                      <strong>Нажмите «Поделиться» внизу экрана</strong>
+                      <strong>
+                        {isEn ? "Tap \"Share\" at the bottom" : "Нажмите «Поделиться» внизу экрана"}
+                      </strong>
                       <span className="install-step-desc">
-                        Значок <IconIosShare size={14} className="inline-share-ico" /> на нижней панели Safari.
+                        {isEn ? "Look for the " : "Значок "}
+                        <IconIosShare size={14} className="inline-share-ico" />
+                        {isEn ? " icon in the bottom Safari bar." : " на нижней панели Safari."}
                       </span>
                     </div>
                   </div>
                   <div className="install-step-row">
                     <span className="install-step-num">2</span>
                     <div className="install-step-body">
-                      <strong>Выберите «На экран „Домой“»</strong>
+                      <strong>
+                        {isEn ? "Select \"Add to Home Screen\"" : "Выберите «На экран „Домой“»"}
+                      </strong>
                       <span className="install-step-desc">
-                        Подтвердите «Добавить» — иконка Venture Radar появится рядом с приложениями.
+                        {isEn
+                          ? "Tap \"Add\" — the Venture Radar icon will appear alongside your apps."
+                          : "Подтвердите «Добавить» — иконка Venture Radar появится рядом с приложениями."}
                       </span>
                     </div>
                   </div>
@@ -261,7 +307,13 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
                     className="btn btn-cobalt install-copy-btn"
                     onClick={handleCopyUrl}
                   >
-                    {copiedUrl ? "Ссылка скопирована ✓" : "Скопировать ссылку для Safari"}
+                    {copiedUrl
+                      ? isEn
+                        ? "Link copied ✓"
+                        : "Ссылка скопирована ✓"
+                      : isEn
+                      ? "Copy Link for Safari"
+                      : "Скопировать ссылку для Safari"}
                   </button>
                 </div>
               ) : (
@@ -269,18 +321,26 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
                   <div className="install-step-row">
                     <span className="install-step-num">1</span>
                     <div className="install-step-body">
-                      <strong>Нажмите значок установки в адресной строке</strong>
+                      <strong>
+                        {isEn
+                          ? "Click the install icon in your address bar"
+                          : "Нажмите значок установки в адресной строке"}
+                      </strong>
                       <span className="install-step-desc">
-                        В Chrome, Edge или Brave справа от адреса отображается кнопка «Установить Venture Radar» (или меню ⋮ → «Сохранить и поделиться» → «Установить»).
+                        {isEn
+                          ? "In Chrome, Edge, or Brave, click the \"Install Venture Radar\" button on the right of the address bar (or menu ⋮ → Save and Share → Install)."
+                          : "В Chrome, Edge или Brave справа от адреса отображается кнопка «Установить Venture Radar» (или меню ⋮ → «Сохранить и поделиться» → «Установить»)."}
                       </span>
                     </div>
                   </div>
                   <div className="install-step-row">
                     <span className="install-step-num">2</span>
                     <div className="install-step-body">
-                      <strong>На Android / iOS</strong>
+                      <strong>{isEn ? "On Android / iOS" : "На Android / iOS"}</strong>
                       <span className="install-step-desc">
-                        Откройте меню браузера и выберите «Добавить на главный экран» / «На экран „Домой“».
+                        {isEn
+                          ? "Open your browser menu and choose \"Add to Home screen\"."
+                          : "Откройте меню браузера и выберите «Добавить на главный экран» / «На экран „Домой“»."}
                       </span>
                     </div>
                   </div>
@@ -290,7 +350,13 @@ export default function InstallAppButton({ variant = "desktop-header" }: Props) 
                     className="btn btn-cobalt install-copy-btn"
                     onClick={handleCopyUrl}
                   >
-                    {copiedUrl ? "Ссылка скопирована ✓" : "Скопировать ссылку"}
+                    {copiedUrl
+                      ? isEn
+                        ? "Link copied ✓"
+                        : "Ссылка скопирована ✓"
+                      : isEn
+                      ? "Copy Link"
+                      : "Скопировать ссылку"}
                   </button>
                 </div>
               )}

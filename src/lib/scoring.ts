@@ -1,3 +1,8 @@
+import {
+  canonicalRejectCode,
+  Locale,
+  localizeRejectCode,
+} from "@/lib/i18n-shared";
 import { BusinessModelCard, StrategyConfig } from "@/types/radar";
 
 export const DEFAULT_STRATEGY: StrategyConfig = {
@@ -30,6 +35,21 @@ export const REJECTION_REASON_LABELS: Record<RejectionReasonTag, string> = {
   not_my_niche: "Не моя ниша / нет интереса",
 };
 
+export const REJECTION_REASON_LABELS_EN: Record<RejectionReasonTag, string> = {
+  needs_sales: "Requires B2B Sales / Calls",
+  slow_cycle: "Sales Cycle Too Long",
+  complex_mvp: "Heavy MVP at Launch",
+  high_cac: "Overheated Ads / High CAC",
+  compliance_risk: "Compliance / Payment Risk",
+  not_my_niche: "Not My Niche / No Interest",
+};
+
+export function getRejectionReasonLabels(
+  locale: Locale = "ru"
+): Record<RejectionReasonTag, string> {
+  return locale === "en" ? REJECTION_REASON_LABELS_EN : REJECTION_REASON_LABELS;
+}
+
 export interface OwnerRejection {
   modelId: string;
   company: string;
@@ -58,6 +78,7 @@ export interface DaysFactors {
 export interface EvaluatedModel extends BusinessModelCard {
   effectivePassed: boolean;
   dynamicRejectCodes: string[];
+  dynamicRejectKeys: string[];
   /** Индекс 90 дн. (0–100, рабочий потолок 78–84) */
   adjustedProbability90d: number;
   /** Среднее значение расчётного диапазона дней (для сортировки и фильтров) */
@@ -69,7 +90,8 @@ export interface EvaluatedModel extends BusinessModelCard {
   minBudgetUsd: number;
   budgetBreakdown: BudgetBreakdown;
   capitalLightLabel: string;
-  teamFitLabel: "Соло" | "B2B-сейлз";
+  teamFitKey: "solo" | "sales";
+  teamFitLabel: string;
   averageConfidence: number;
   ownerDismissed?: OwnerRejection;
   antipatternWarning?: string;
@@ -145,7 +167,8 @@ export function computeMinBudgetUsd(
  */
 export function computeDaysEstimate(
   m: BusinessModelCard,
-  teamSetup: StrategyConfig["teamSetup"]
+  teamSetup: StrategyConfig["teamSetup"],
+  locale: Locale = "ru"
 ): { min: number; max: number; mid: number; rangeLabel: string; factors: DaysFactors } {
   const sb = m.scoreBreakdown;
   const mvpBuildDays = Math.max(8, Math.round(7 + (25 - sb.mvpSpeed) * 1.45));
@@ -169,7 +192,7 @@ export function computeDaysEstimate(
     min,
     max,
     mid,
-    rangeLabel: `${min}–${max} дн.`,
+    rangeLabel: locale === "en" ? `${min}–${max}d` : `${min}–${max} дн.`,
     factors: {
       mvpBuildDays,
       salesCycleDays,
@@ -180,37 +203,50 @@ export function computeDaysEstimate(
 
 function detectAntipattern(
   m: BusinessModelCard,
-  rejections: OwnerRejection[]
+  rejections: OwnerRejection[],
+  locale: Locale = "ru"
 ): string | undefined {
   if (!rejections.length) return undefined;
   const others = rejections.filter((r) => r.modelId !== m.id);
   if (!others.length) return undefined;
 
+  const reasonLabels = getRejectionReasonLabels(locale);
+
   const salesKills = others.filter(
     (r) => r.reason === "needs_sales" || (r.requiresEnterpriseSales && m.requiresEnterpriseSales)
   );
   if (m.requiresEnterpriseSales && salesKills.length >= 1) {
-    return `Антипаттерн: похоже на «${salesKills[0].company}», которую вы отклонили (${REJECTION_REASON_LABELS[salesKills[0].reason]})`;
+    return locale === "en"
+      ? `Antipattern: similar to "${salesKills[0].company}" which you dismissed (${reasonLabels[salesKills[0].reason]})`
+      : `Антипаттерн: похоже на «${salesKills[0].company}», которую вы отклонили (${reasonLabels[salesKills[0].reason]})`;
   }
 
   const slowKills = others.filter((r) => r.reason === "slow_cycle");
   if (slowKills.length >= 1 && m.scoreBreakdown.timeToFirstDollar <= 15) {
-    return `Антипаттерн: долгий цикл сделки — как в отклонённой «${slowKills[0].company}»`;
+    return locale === "en"
+      ? `Antipattern: long sales cycle — matches dismissed "${slowKills[0].company}"`
+      : `Антипаттерн: долгий цикл сделки — как в отклонённой «${slowKills[0].company}»`;
   }
 
   const mvpKills = others.filter((r) => r.reason === "complex_mvp");
   if (mvpKills.length >= 1 && m.scoreBreakdown.mvpSpeed <= 15) {
-    return `Антипаттерн: тяжёлый MVP — вы уже отклоняли «${mvpKills[0].company}» по этой причине`;
+    return locale === "en"
+      ? `Antipattern: heavy MVP — previously dismissed via "${mvpKills[0].company}"`
+      : `Антипаттерн: тяжёлый MVP — вы уже отклоняли «${mvpKills[0].company}» по этой причине`;
   }
 
   const compKills = others.filter((r) => r.reason === "compliance_risk");
   if (compKills.length >= 1 && (m.highUsCompliance || m.usesPaymentSplit)) {
-    return `Антипаттерн: комплаенс/сплит — совпадает с отказом по «${compKills[0].company}»`;
+    return locale === "en"
+      ? `Antipattern: compliance/payment split — matches dismissed "${compKills[0].company}"`
+      : `Антипаттерн: комплаенс/сплит — совпадает с отказом по «${compKills[0].company}»`;
   }
 
   const sectorMatch = others.find((r) => r.sector === m.sector);
   if (sectorMatch) {
-    return `Антипаттерн: тот же сектор (${m.sector}), что и у отклонённой «${sectorMatch.company}»`;
+    return locale === "en"
+      ? `Antipattern: same sector (${m.sector}) as dismissed "${sectorMatch.company}"`
+      : `Антипаттерн: тот же сектор (${m.sector}), что и у отклонённой «${sectorMatch.company}»`;
   }
 
   return undefined;
@@ -219,7 +255,8 @@ function detectAntipattern(
 export function evaluatePortfolio(
   models: BusinessModelCard[],
   strategy: StrategyConfig,
-  ownerRejections: OwnerRejection[] = []
+  ownerRejections: OwnerRejection[] = [],
+  locale: Locale = "ru"
 ): {
   passedRanked: EvaluatedModel[];
   rejectedList: EvaluatedModel[];
@@ -228,15 +265,17 @@ export function evaluatePortfolio(
 
   const evaluated: EvaluatedModel[] = models.map((m) => {
     const avgConf = computeAverageConfidence(m);
-    const dynamicCodes = [...m.rejectedCodes];
+    const dynamicKeys = m.rejectedCodes.map((c) => canonicalRejectCode(c));
     let effectivePassed = m.passedAll;
 
     if (effectivePassed && !strategy.allowPaymentSplit && m.usesPaymentSplit) {
       effectivePassed = false;
-      if (!dynamicCodes.includes("К3-СПЛИТ")) {
-        dynamicCodes.push("К3-СПЛИТ");
+      if (!dynamicKeys.includes("K3-SPLIT")) {
+        dynamicKeys.push("K3-SPLIT");
       }
     }
+
+    const dynamicCodes = dynamicKeys.map((k) => localizeRejectCode(k, locale));
 
     const sb = m.scoreBreakdown;
     const w = strategy.weights;
@@ -255,7 +294,6 @@ export function evaluatePortfolio(
 
     const normalized = maxPossible > 0 ? (rawWeighted / maxPossible) * 100 : m.baseProbability90d;
 
-    // Реалистичный индекс готовности 90 дн. (0–100) с рабочим потолком ~78–84
     let indexScore = Math.round(normalized * 0.9);
 
     if (m.requiresEnterpriseSales) {
@@ -283,7 +321,7 @@ export function evaluatePortfolio(
     indexScore = Math.max(8, Math.min(84, indexScore));
 
     const effectiveIndex = effectivePassed ? indexScore : Math.min(32, m.baseProbability90d);
-    const daysEst = computeDaysEstimate(m, strategy.teamSetup);
+    const daysEst = computeDaysEstimate(m, strategy.teamSetup, locale);
     const budgetBreakdown = computeBudgetBreakdown(m, strategy.teamSetup);
     const minBudgetUsd =
       budgetBreakdown.baseStack +
@@ -291,17 +329,29 @@ export function evaluatePortfolio(
       budgetBreakdown.acquisition +
       budgetBreakdown.complianceSales;
 
-    const teamFitLabel: "Соло" | "B2B-сейлз" = m.requiresEnterpriseSales ? "B2B-сейлз" : "Соло";
+    const teamFitKey: "solo" | "sales" = m.requiresEnterpriseSales ? "sales" : "solo";
+    const teamFitLabel =
+      locale === "en"
+        ? teamFitKey === "solo"
+          ? "Solo"
+          : "+ B2B Sales"
+        : teamFitKey === "solo"
+        ? "Соло"
+        : "B2B-сейлз";
+
     const capitalLightLabel =
       minBudgetUsd <= 950 ? "Ultra-Light" : minBudgetUsd <= 1800 ? "Lean" : "Cap-Heavy";
 
     const ownerDismissed = rejectionMap.get(m.id);
-    const antipatternWarning = ownerDismissed ? undefined : detectAntipattern(m, ownerRejections);
+    const antipatternWarning = ownerDismissed
+      ? undefined
+      : detectAntipattern(m, ownerRejections, locale);
 
     return {
       ...m,
       effectivePassed,
       dynamicRejectCodes: dynamicCodes,
+      dynamicRejectKeys: dynamicKeys,
       adjustedProbability90d: effectiveIndex,
       estimatedDaysToFirstPay: daysEst.mid,
       estimatedDaysMin: daysEst.min,
@@ -311,6 +361,7 @@ export function evaluatePortfolio(
       minBudgetUsd,
       budgetBreakdown,
       capitalLightLabel,
+      teamFitKey,
       teamFitLabel,
       averageConfidence: avgConf,
       ownerDismissed,

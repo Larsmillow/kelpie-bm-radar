@@ -7,10 +7,12 @@ import {
   DEFAULT_STRATEGY,
   EvaluatedModel,
   OwnerRejection,
-  REJECTION_REASON_LABELS,
   RejectionReasonTag,
   evaluatePortfolio,
+  getRejectionReasonLabels,
 } from "@/lib/scoring";
+import { Locale, useLocale } from "@/lib/i18n";
+import { getModelSearchText, localizeModel } from "@/lib/localize-model";
 import {
   IconAlert,
   IconBookmark,
@@ -41,14 +43,14 @@ import RadarCapitalCanvas from "./RadarCapitalCanvas";
 import CompareModelPicker from "./CompareModelPicker";
 import StyledSelectSheet, { StyledSelectOption } from "./StyledSelectSheet";
 import {
-  AI_VERDICT_BADGE,
-  HEURISTIC_DISCLAIMER,
   buildRankReasonLine,
   formatConfidenceTier,
   formatValuationShort,
   formatValuationWithYear,
+  getAiVerdictBadge,
   getConfidenceTierShort,
   getFalsificationTrigger,
+  getHeuristicDisclaimer,
   getModelTier,
   localizeSector,
 } from "@/lib/formatters";
@@ -78,15 +80,21 @@ function trimClean(raw: string, maxLen: number): string {
   return `${base.replace(/[.,;:—–-\s(]+$/, "")}…`;
 }
 
-function formatRevenueChip(m: EvaluatedModel): string {
-  const check = extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd);
+function formatRevenueChip(m: EvaluatedModel, locale: Locale): string {
+  const check = extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd, locale);
   const tagLabel =
     m.revenueTypeTag === "usage_based"
-      ? "За объём"
+      ? locale === "en"
+        ? "Usage"
+        : "За объём"
       : m.revenueTypeTag === "non_custodial_split"
-      ? "Комиссия"
+      ? locale === "en"
+        ? "Take rate"
+        : "Комиссия"
       : m.revenueTypeTag === "d2c_sub" || m.revenueTypeTag === "b2b_saas"
-      ? "Подписка"
+      ? locale === "en"
+        ? "Subscription"
+        : "Подписка"
       : "";
   return tagLabel ? `${tagLabel} · ${check}` : check;
 }
@@ -102,8 +110,8 @@ type WalletTeam = "all" | "solo" | "sales";
 type PassedViewMode = "top3" | "orbit" | "deck" | "registry";
 type FilterPopoverKey = "budget" | "days" | "team" | null;
 
-function formatUsdCountLabel(val: number): string {
-  return `$${val.toLocaleString("ru-RU").replace(/\u00a0/g, " ")}`;
+function formatUsdCountLabel(val: number, locale: Locale): string {
+  return `$${val.toLocaleString(locale === "en" ? "en-US" : "ru-RU").replace(/\u00a0/g, " ")}`;
 }
 
 const STORAGE_CUSTOM = "kelpie_radar_custom_v1";
@@ -118,6 +126,10 @@ export default function VentureRadarWorkspace({
   initialFunnelStats,
   initialStorageStatus,
 }: Props) {
+  const { locale, setLocale } = useLocale();
+  const isEn = locale === "en";
+  const rejectionLabels = useMemo(() => getRejectionReasonLabels(locale), [locale]);
+
   const [customModels, setCustomModels] = useState<BusinessModelCard[]>(
     () => initialStoredModels || []
   );
@@ -328,15 +340,20 @@ export default function VentureRadarWorkspace({
     } else if (rankParam) {
       const rankNum = Number(rankParam);
       if (Number.isFinite(rankNum) && rankNum >= 1) {
-        const { passedRanked: baseRanked } = evaluatePortfolio(initialModels, {
-          ...DEFAULT_STRATEGY,
-          sortDirection: "strong_to_weak",
-        });
+        const { passedRanked: baseRanked } = evaluatePortfolio(
+          initialModels.map((m) => localizeModel(m, locale)),
+          {
+            ...DEFAULT_STRATEGY,
+            sortDirection: "strong_to_weak",
+          },
+          [],
+          locale
+        );
         const match = baseRanked.find((item) => item.rankFromTop === rankNum) || baseRanked[rankNum - 1];
         if (match) setSelectedId(match.id);
       }
     }
-  }, [initialModels]);
+  }, [initialModels, locale]);
 
   const allModels = useMemo(() => {
     const map = new Map<string, BusinessModelCard>();
@@ -344,6 +361,19 @@ export default function VentureRadarWorkspace({
     for (const m of customModels) map.set(m.id, m);
     return Array.from(map.values());
   }, [initialModels, customModels]);
+
+  const localizedModels = useMemo(
+    () => allModels.map((m) => localizeModel(m, locale)),
+    [allModels, locale]
+  );
+
+  const rawSearchById = useMemo(() => {
+    const dict: Record<string, string> = {};
+    for (const m of allModels) {
+      dict[m.id] = getModelSearchText(m);
+    }
+    return dict;
+  }, [allModels]);
 
   const effectiveStrategy = useMemo<StrategyConfig>(
     () => ({
@@ -355,36 +385,38 @@ export default function VentureRadarWorkspace({
   );
 
   const { passedRanked, rejectedList } = useMemo(
-    () => evaluatePortfolio(allModels, effectiveStrategy, ownerRejections),
-    [allModels, effectiveStrategy, ownerRejections]
+    () => evaluatePortfolio(localizedModels, effectiveStrategy, ownerRejections, locale),
+    [localizedModels, effectiveStrategy, ownerRejections, locale]
   );
 
   const salesStrategyEvaluated = useMemo(
     () =>
       evaluatePortfolio(
-        allModels,
+        localizedModels,
         {
           ...DEFAULT_STRATEGY,
           teamSetup: "b2b_outbound_team",
           sortDirection: "strong_to_weak",
         },
-        ownerRejections
+        ownerRejections,
+        locale
       ).passedRanked,
-    [allModels, ownerRejections]
+    [localizedModels, ownerRejections, locale]
   );
 
   const soloStrategyEvaluated = useMemo(
     () =>
       evaluatePortfolio(
-        allModels,
+        localizedModels,
         {
           ...DEFAULT_STRATEGY,
           teamSetup: "solo_self_serve",
           sortDirection: "strong_to_weak",
         },
-        ownerRejections
+        ownerRejections,
+        locale
       ).passedRanked,
-    [allModels, ownerRejections]
+    [localizedModels, ownerRejections, locale]
   );
 
   // Filter strictly according to the 3 Wallet Constraints (Budget, Team, First Pay Days)
@@ -393,8 +425,8 @@ export default function VentureRadarWorkspace({
 
     return passedRanked.filter((m) => {
       if (m.minBudgetUsd > maxUsd) return false;
-      if (teamFilter === "solo" && m.teamFitLabel !== "Соло") return false;
-      if (teamFilter === "sales" && m.teamFitLabel !== "B2B-сейлз") return false;
+      if (teamFilter === "solo" && m.teamFitKey !== "solo") return false;
+      if (teamFilter === "sales" && m.teamFitKey !== "sales") return false;
       if (m.estimatedDaysToFirstPay > maxDays) return false;
       return true;
     });
@@ -402,8 +434,8 @@ export default function VentureRadarWorkspace({
 
   const filterOptionCounts = useMemo(() => {
     const matchesTeam = (m: EvaluatedModel) => {
-      if (teamFilter === "solo") return m.teamFitLabel === "Соло";
-      if (teamFilter === "sales") return m.teamFitLabel === "B2B-сейлз";
+      if (teamFilter === "solo") return m.teamFitKey === "solo";
+      if (teamFilter === "sales") return m.teamFitKey === "sales";
       return true;
     };
     const matchesBudget = (m: EvaluatedModel) =>
@@ -435,10 +467,10 @@ export default function VentureRadarWorkspace({
       team: {
         all: soloStrategyEvaluated.filter((m) => matchesBudget(m) && matchesDays(m)).length,
         solo: soloStrategyEvaluated.filter(
-          (m) => m.teamFitLabel === "Соло" && matchesBudget(m) && matchesDays(m)
+          (m) => m.teamFitKey === "solo" && matchesBudget(m) && matchesDays(m)
         ).length,
         sales: salesStrategyEvaluated.filter(
-          (m) => m.teamFitLabel === "B2B-сейлз" && matchesBudget(m) && matchesDays(m)
+          (m) => m.teamFitKey === "sales" && matchesBudget(m) && matchesDays(m)
         ).length,
       },
     };
@@ -473,7 +505,7 @@ export default function VentureRadarWorkspace({
     const q = search.trim().toLowerCase();
     const base = walletFiltered.filter((m) => {
       if (!q) return true;
-      const hay = `${m.name} ${m.exampleCompany} ${m.sector} ${localizeSector(m.sector)} ${m.targetCustomer} ${m.market}`.toLowerCase();
+      const hay = `${m.name} ${m.exampleCompany} ${m.sector} ${localizeSector(m.sector, locale)} ${m.targetCustomer} ${m.market} ${rawSearchById[m.id] || ""}`.toLowerCase();
       return hay.includes(q);
     });
     if (sortMode === "tz_asc") {
@@ -493,7 +525,7 @@ export default function VentureRadarWorkspace({
       });
     }
     return base;
-  }, [walletFiltered, search, sortMode]);
+  }, [walletFiltered, search, sortMode, locale, rawSearchById]);
 
   const allEvaluatedMap = useMemo(() => {
     const map = new Map<string, EvaluatedModel>();
@@ -505,10 +537,10 @@ export default function VentureRadarWorkspace({
   const selectedModel = selectedId ? allEvaluatedMap.get(selectedId) || null : null;
 
   const rejectCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: rejectedList.length, К1: 0, К2: 0, К3: 0, К4: 0, К5: 0, ГЕО: 0 };
+    const counts: Record<string, number> = { ALL: rejectedList.length, K1: 0, K2: 0, K3: 0, K4: 0, K5: 0, GEO: 0 };
     rejectedList.forEach((m) => {
-      m.dynamicRejectCodes.forEach((code) => {
-        const key = code.startsWith("К3") ? "К3" : code;
+      m.dynamicRejectKeys.forEach((code) => {
+        const key = code.startsWith("K3") ? "K3" : code;
         if (counts[key] !== undefined) counts[key] += 1;
       });
     });
@@ -518,7 +550,7 @@ export default function VentureRadarWorkspace({
   const filteredRejected = useMemo(() => {
     if (rejFilter === "ALL") return rejectedList;
     return rejectedList.filter((m) =>
-      m.dynamicRejectCodes.some((c) => (rejFilter === "К3" ? c.startsWith("К3") : c === rejFilter))
+      m.dynamicRejectKeys.some((c) => (rejFilter === "K3" ? c.startsWith("K3") : c === rejFilter))
     );
   }, [rejectedList, rejFilter]);
 
@@ -578,7 +610,9 @@ export default function VentureRadarWorkspace({
       return next;
     });
     setBannerMsg(
-      `Запомнил отказ по «${model.exampleCompany}» (${REJECTION_REASON_LABELS[reason]}).`
+      isEn
+        ? `Saved dismissal for "${model.exampleCompany}" (${rejectionLabels[reason]}).`
+        : `Запомнил отказ по «${model.exampleCompany}» (${rejectionLabels[reason]}).`
     );
   }
 
@@ -658,16 +692,22 @@ export default function VentureRadarWorkspace({
         } catch {}
         return next;
       });
-      const first = cards[0];
+      const first = localizeModel(cards[0], locale);
       const passedNew = cards.filter((c) => c.passedAll).length;
       const rejectedNew = cards.length - passedNew;
       setActiveTab(first.passedAll ? "passed" : "rejected");
       if (openFirst) setSelectedId(first.id);
       setBannerMsg(
         cards.length === 1
-          ? `Добавлена карточка «${first.exampleCompany}»: ${
-              first.passedAll ? "прошла 5/5 критериев" : `отсеяна (${first.rejectedCodes.join(", ")})`
-            }.`
+          ? isEn
+            ? `Added card "${first.exampleCompany}": ${
+                first.passedAll ? "passed 5/5 criteria" : `rejected (${first.rejectedCodes.join(", ")})`
+              }.`
+            : `Добавлена карточка «${first.exampleCompany}»: ${
+                first.passedAll ? "прошла 5/5 критериев" : `отсеяна (${first.rejectedCodes.join(", ")})`
+              }.`
+          : isEn
+          ? `YC + Show HN auto-discovery complete: screened ${cards.length} (passed ${passedNew}, rejected ${rejectedNew}).`
           : `Авто-поиск YC + Show HN завершён: разобрано ${cards.length} (допущено ${passedNew}, отсеяно ${rejectedNew}).`
       );
     }
@@ -675,28 +715,46 @@ export default function VentureRadarWorkspace({
 
   function exportCsv() {
     const rows = [
-      [
-        "Статус",
-        "Ранг (1=Топ)",
-        "Индекс 90 дн. (0–100)",
-        "Расчётный срок 1-й оплаты",
-        "Бюджет теста ($)",
-        "Команда",
-        "Название модели",
-        "Компания-эталон",
-        "Оценка компании",
-        "Формат выручки",
-        "Кто клиент",
-        "Рынок",
-        "Точка отказа",
-        "Отсев по критериям",
-        "URL источника",
-      ],
+      isEn
+        ? [
+            "Status",
+            "Rank (1=Top)",
+            "90-Day Index (0–100)",
+            "Est. 1st Payment",
+            "Test Budget ($)",
+            "Team",
+            "Model Name",
+            "Benchmark Company",
+            "Company Valuation",
+            "Revenue Format",
+            "Target Customer",
+            "Market",
+            "Failure Point",
+            "Rejection Gate",
+            "Source URL",
+          ]
+        : [
+            "Статус",
+            "Ранг (1=Топ)",
+            "Индекс 90 дн. (0–100)",
+            "Расчётный срок 1-й оплаты",
+            "Бюджет теста ($)",
+            "Команда",
+            "Название модели",
+            "Компания-эталон",
+            "Оценка компании",
+            "Формат выручки",
+            "Кто клиент",
+            "Рынок",
+            "Точка отказа",
+            "Отсев по критериям",
+            "URL источника",
+          ],
     ];
     const allSorted = [...passedRanked, ...rejectedList];
     allSorted.forEach((m) => {
       rows.push([
-        m.effectivePassed ? "ПРОШЛА" : "ОТСЕЯНА",
+        m.effectivePassed ? (isEn ? "PASSED" : "ПРОШЛА") : isEn ? "REJECTED" : "ОТСЕЯНА",
         m.effectivePassed ? String(m.rankFromTop || "") : "-",
         `${m.adjustedProbability90d}`,
         m.effectivePassed ? m.estimatedDaysRange : "-",
@@ -724,7 +782,7 @@ export default function VentureRadarWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `venture_radar_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `venture_radar_${locale}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -734,8 +792,8 @@ export default function VentureRadarWorkspace({
     .filter((x): x is EvaluatedModel => Boolean(x));
 
   const decisionMemo = useMemo(
-    () => buildCompareDecisionMemo(compareModels),
-    [compareModels]
+    () => buildCompareDecisionMemo(compareModels, locale),
+    [compareModels, locale]
   );
 
   const shortlistedModels = shortlist
@@ -750,10 +808,33 @@ export default function VentureRadarWorkspace({
   const hasActiveFilters = budgetMaxUsd !== null || teamFilter !== "all" || maxDays !== 90;
 
   const budgetText =
-    budgetMaxUsd === null ? "Любой бюджет" : `до ${formatUsdCountLabel(budgetMaxUsd)}`;
+    budgetMaxUsd === null
+      ? isEn
+        ? "Any budget"
+        : "Любой бюджет"
+      : isEn
+      ? `up to ${formatUsdCountLabel(budgetMaxUsd, locale)}`
+      : `до ${formatUsdCountLabel(budgetMaxUsd, locale)}`;
   const teamText =
-    teamFilter === "all" ? "Любая команда" : teamFilter === "solo" ? "Соло" : "+ B2B-сейлз";
-  const daysText = maxDays === 90 ? "до 90 дн." : `до ${maxDays} дн.`;
+    teamFilter === "all"
+      ? isEn
+        ? "Any team"
+        : "Любая команда"
+      : teamFilter === "solo"
+      ? isEn
+        ? "Solo"
+        : "Соло"
+      : isEn
+      ? "+ B2B Sales"
+      : "+ B2B-сейлз";
+  const daysText =
+    maxDays === 90
+      ? isEn
+        ? "up to 90d"
+        : "до 90 дн."
+      : isEn
+      ? `up to ${maxDays}d`
+      : `до ${maxDays} дн.`;
 
   return (
     <>
@@ -764,34 +845,34 @@ export default function VentureRadarWorkspace({
       <header className={`app-header no-print ${scrolledHeader ? "scrolled" : ""}`}>
         <div className="app-header-inner">
           <div className="header-left-slot">
-            <nav className="header-nav" aria-label="Разделы">
+            <nav className="header-nav" aria-label={isEn ? "Sections" : "Разделы"}>
               <button
                 type="button"
                 className={`nav-pill ${activeTab === "passed" ? "active" : ""}`}
                 onClick={() => setActiveTab("passed")}
               >
-                Запуск <span className="nav-count">{passedRanked.length}</span>
+                {isEn ? "Launch" : "Запуск"} <span className="nav-count">{passedRanked.length}</span>
               </button>
               <button
                 type="button"
                 className={`nav-pill ${activeTab === "rejected" ? "active" : ""}`}
                 onClick={() => setActiveTab("rejected")}
               >
-                Отсев <span className="nav-count">{rejectedList.length}</span>
+                {isEn ? "Rejected" : "Отсев"} <span className="nav-count">{rejectedList.length}</span>
               </button>
               <button
                 type="button"
                 className={`nav-pill ${activeTab === "compare" ? "active" : ""}`}
                 onClick={() => setActiveTab("compare")}
               >
-                Сравнение <span className="nav-count">{compareModels.length}</span>
+                {isEn ? "Compare" : "Сравнение"} <span className="nav-count">{compareModels.length}</span>
               </button>
               <button
                 type="button"
                 className={`nav-pill ${activeTab === "audit" ? "active" : ""}`}
                 onClick={() => setActiveTab("audit")}
               >
-                Система
+                {isEn ? "System" : "Система"}
               </button>
             </nav>
 
@@ -799,10 +880,20 @@ export default function VentureRadarWorkspace({
               type="button"
               className="btn btn-icon show-mobile-flex"
               onClick={exportCsv}
-              title="Экспорт CSV (Excel)"
-              aria-label="Экспорт CSV (Excel)"
+              title={isEn ? "Export CSV (Excel)" : "Экспорт CSV (Excel)"}
+              aria-label={isEn ? "Export CSV (Excel)" : "Экспорт CSV (Excel)"}
             >
               <IconDownload size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-icon show-mobile-flex lang-mob-btn"
+              onClick={() => setLocale(isEn ? "ru" : "en")}
+              title={isEn ? "Switch to Russian" : "Переключить на английский"}
+              aria-label={isEn ? "Switch to Russian" : "Переключить на английский"}
+            >
+              {isEn ? "RU" : "EN"}
             </button>
           </div>
 
@@ -813,20 +904,20 @@ export default function VentureRadarWorkspace({
               setActiveTab("passed");
               setPassedView("top3");
             }}
-            title="Venture Radar — Global · кроме СНГ"
+            title={isEn ? "Venture Radar — Global · ex-CIS" : "Venture Radar — Global · кроме СНГ"}
           >
             <span className="brand-logo-wrap">
               <VentureRadarLogo size={39} />
             </span>
             <span className="brand-title-stack">
               <span className="brand-name">Venture Radar</span>
-              <span className="brand-region">GLOBAL · КРОМЕ СНГ</span>
+              <span className="brand-region">{isEn ? "GLOBAL · EX-CIS" : "GLOBAL · КРОМЕ СНГ"}</span>
             </span>
           </button>
 
           <div className="header-actions">
             <button type="button" className="btn btn-primary hide-mobile" onClick={() => openScanner("single")}>
-              <IconPlus size={14} /> <span>Сканировать</span>
+              <IconPlus size={14} /> <span>{isEn ? "Scan" : "Сканировать"}</span>
             </button>
             <InstallAppButton variant="desktop-header" />
             <InstallAppButton variant="mobile-header" />
@@ -834,11 +925,33 @@ export default function VentureRadarWorkspace({
               type="button"
               className="btn btn-icon hide-mobile"
               onClick={exportCsv}
-              title="Экспорт CSV (Excel)"
-              aria-label="Экспорт CSV (Excel)"
+              title={isEn ? "Export CSV (Excel)" : "Экспорт CSV (Excel)"}
+              aria-label={isEn ? "Export CSV (Excel)" : "Экспорт CSV (Excel)"}
             >
               <IconDownload size={14} />
             </button>
+            <div
+              className="lang-seg hide-mobile"
+              role="group"
+              aria-label={isEn ? "Interface language" : "Язык интерфейса"}
+            >
+              <button
+                type="button"
+                className={`lang-seg-btn ${locale === "ru" ? "active" : ""}`}
+                onClick={() => setLocale("ru")}
+                aria-pressed={locale === "ru"}
+              >
+                RU
+              </button>
+              <button
+                type="button"
+                className={`lang-seg-btn ${locale === "en" ? "active" : ""}`}
+                onClick={() => setLocale("en")}
+                aria-pressed={locale === "en"}
+              >
+                EN
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-icon"
@@ -853,8 +966,8 @@ export default function VentureRadarWorkspace({
                   return next;
                 });
               }}
-              title="Переключить тему"
-              aria-label="Переключить тему"
+              title={isEn ? "Toggle theme" : "Переключить тему"}
+              aria-label={isEn ? "Toggle theme" : "Переключить тему"}
             >
               {dark ? <IconSun size={14} /> : <IconMoon size={14} />}
             </button>
@@ -882,15 +995,19 @@ export default function VentureRadarWorkspace({
         {activeTab === "passed" && (
           <>
             {/* 1. UNIFIED TOOLBAR: VIEW MODES (LEFT/TOP) + FILTER DROPDOWNS WITH CUSTOM INPUT (RIGHT/BOTTOM) */}
-            <section className="wallet-bar no-print" ref={filterBarRef} aria-label="Режимы просмотра и фильтры запуска">
+            <section
+              className="wallet-bar no-print"
+              ref={filterBarRef}
+              aria-label={isEn ? "Workspace views and launch filters" : "Режимы просмотра и фильтры запуска"}
+            >
               <div className="wallet-views-slot">
-                <div className="apple-view-pill" role="tablist" aria-label="Вид рабочей области">
+                <div className="apple-view-pill" role="tablist" aria-label={isEn ? "Workspace view" : "Вид рабочей области"}>
                   {(
                     [
-                      ["top3", "Топ-3"],
-                      ["orbit", "Орбита"],
-                      ["deck", "Колода"],
-                      ["registry", "Реестр"],
+                      ["top3", isEn ? "Top-3" : "Топ-3"],
+                      ["orbit", isEn ? "Orbit" : "Орбита"],
+                      ["deck", isEn ? "Deck" : "Колода"],
+                      ["registry", isEn ? "Registry" : "Реестр"],
                     ] as const
                   ).map(([mode, label]) => (
                     <button
@@ -926,10 +1043,16 @@ export default function VentureRadarWorkspace({
                       onClick={() => toggleFilterMenu("budget")}
                     >
                       <span className="filter-pill-lbl">
-                        Бюджет<span className="filter-pill-sep" aria-hidden="true">:</span>
+                        {isEn ? "Budget" : "Бюджет"}<span className="filter-pill-sep" aria-hidden="true">:</span>
                       </span>
                       <span className="filter-pill-val">
-                        {budgetMaxUsd !== null ? `до ${formatUsdCountLabel(budgetMaxUsd)}` : "Любой"}
+                        {budgetMaxUsd !== null
+                          ? isEn
+                            ? `≤ ${formatUsdCountLabel(budgetMaxUsd, locale)}`
+                            : `до ${formatUsdCountLabel(budgetMaxUsd, locale)}`
+                          : isEn
+                          ? "Any"
+                          : "Любой"}
                       </span>
                       {budgetMaxUsd === null && <span className="filter-pill-caret" aria-hidden="true">▾</span>}
                     </button>
@@ -937,8 +1060,8 @@ export default function VentureRadarWorkspace({
                       <button
                         type="button"
                         className="filter-pill-clear"
-                        aria-label="Сбросить фильтр бюджета"
-                        title="Сбросить бюджет"
+                        aria-label={isEn ? "Clear budget filter" : "Сбросить фильтр бюджета"}
+                        title={isEn ? "Reset budget" : "Сбросить бюджет"}
                         onClick={() => setBudgetMaxUsd(null)}
                       >
                         ×
@@ -947,13 +1070,13 @@ export default function VentureRadarWorkspace({
                   </div>
 
                   {openFilter === "budget" && (
-                    <div className="filter-popover" role="dialog" aria-label="Фильтр бюджета">
+                    <div className="filter-popover" role="dialog" aria-label={isEn ? "Budget filter" : "Фильтр бюджета"}>
                       <div className="filter-popover-head">
-                        <span>Бюджет запуска</span>
+                        <span>{isEn ? "Launch Budget" : "Бюджет запуска"}</span>
                         <button
                           type="button"
                           className="filter-popover-close"
-                          aria-label="Закрыть меню бюджета"
+                          aria-label={isEn ? "Close budget menu" : "Закрыть меню бюджета"}
                           onClick={() => setOpenFilter(null)}
                         >
                           ×
@@ -962,10 +1085,10 @@ export default function VentureRadarWorkspace({
                       <div className="filter-options-list">
                         {(
                           [
-                            [null, "Любой", filterOptionCounts.budget.any],
-                            [1000, "до $1 000", filterOptionCounts.budget[1000]],
-                            [2000, "до $2 000", filterOptionCounts.budget[2000]],
-                            [3000, "до $3 000", filterOptionCounts.budget[3000]],
+                            [null, isEn ? "Any" : "Любой", filterOptionCounts.budget.any],
+                            [1000, isEn ? "up to $1,000" : "до $1 000", filterOptionCounts.budget[1000]],
+                            [2000, isEn ? "up to $2,000" : "до $2 000", filterOptionCounts.budget[2000]],
+                            [3000, isEn ? "up to $3,000" : "до $3 000", filterOptionCounts.budget[3000]],
                           ] as const
                         ).map(([cap, label, count]) => (
                           <button
@@ -984,7 +1107,7 @@ export default function VentureRadarWorkspace({
                       </div>
                       <form className="filter-custom-form" onSubmit={applyCustomBudget}>
                         <label htmlFor="custom-budget-input" className="filter-custom-lbl">
-                          Свой бюджет: до $
+                          {isEn ? "Custom budget: up to $" : "Свой бюджет: до $"}
                         </label>
                         <div className="filter-custom-row">
                           <div className="filter-custom-input-wrap">
@@ -1008,7 +1131,7 @@ export default function VentureRadarWorkspace({
                             className="btn btn-cobalt btn-sm filter-custom-apply"
                             disabled={!customBudgetInput.trim()}
                           >
-                            Применить
+                            {isEn ? "Apply" : "Применить"}
                           </button>
                         </div>
                       </form>
@@ -1026,18 +1149,20 @@ export default function VentureRadarWorkspace({
                       onClick={() => toggleFilterMenu("days")}
                     >
                       <span className="filter-pill-lbl">
-                        {maxDays !== 90 ? "Срок" : "1-я оплата"}
+                        {isEn ? (maxDays !== 90 ? "Window" : "1st Pay") : maxDays !== 90 ? "Срок" : "1-я оплата"}
                         <span className="filter-pill-sep" aria-hidden="true">:</span>
                       </span>
-                      <span className="filter-pill-val">до {maxDays} дн.</span>
+                      <span className="filter-pill-val">
+                        {isEn ? `≤ ${maxDays}d` : `до ${maxDays} дн.`}
+                      </span>
                       {maxDays === 90 && <span className="filter-pill-caret" aria-hidden="true">▾</span>}
                     </button>
                     {maxDays !== 90 && (
                       <button
                         type="button"
                         className="filter-pill-clear"
-                        aria-label="Сбросить фильтр срока первой оплаты"
-                        title="Сбросить срок"
+                        aria-label={isEn ? "Clear 1st payment filter" : "Сбросить фильтр срока первой оплаты"}
+                        title={isEn ? "Reset window" : "Сбросить срок"}
                         onClick={() => setMaxDays(90)}
                       >
                         ×
@@ -1046,13 +1171,13 @@ export default function VentureRadarWorkspace({
                   </div>
 
                   {openFilter === "days" && (
-                    <div className="filter-popover" role="dialog" aria-label="Фильтр срока первой оплаты">
+                    <div className="filter-popover" role="dialog" aria-label={isEn ? "1st payment window filter" : "Фильтр срока первой оплаты"}>
                       <div className="filter-popover-head">
-                        <span>Окно 1-й оплаты</span>
+                        <span>{isEn ? "1st Payment Window" : "Окно 1-й оплаты"}</span>
                         <button
                           type="button"
                           className="filter-popover-close"
-                          aria-label="Закрыть меню срока"
+                          aria-label={isEn ? "Close window menu" : "Закрыть меню срока"}
                           onClick={() => setOpenFilter(null)}
                         >
                           ×
@@ -1061,9 +1186,9 @@ export default function VentureRadarWorkspace({
                       <div className="filter-options-list">
                         {(
                           [
-                            [90, "Все (до 90 дн.)", filterOptionCounts.days[90]],
-                            [40, "до 40 дн.", filterOptionCounts.days[40]],
-                            [60, "до 60 дн.", filterOptionCounts.days[60]],
+                            [90, isEn ? "All (up to 90d)" : "Все (до 90 дн.)", filterOptionCounts.days[90]],
+                            [40, isEn ? "up to 40d" : "до 40 дн.", filterOptionCounts.days[40]],
+                            [60, isEn ? "up to 60d" : "до 60 дн.", filterOptionCounts.days[60]],
                           ] as const
                         ).map(([daysCap, label, count]) => (
                           <button
@@ -1082,7 +1207,7 @@ export default function VentureRadarWorkspace({
                       </div>
                       <form className="filter-custom-form" onSubmit={applyCustomDays}>
                         <label htmlFor="custom-days-input" className="filter-custom-lbl">
-                          Свой срок: до дн.
+                          {isEn ? "Custom window: max days" : "Свой срок: до дн."}
                         </label>
                         <div className="filter-custom-row">
                           <div className="filter-custom-input-wrap">
@@ -1099,14 +1224,14 @@ export default function VentureRadarWorkspace({
                               onChange={(e) => setCustomDaysInput(e.target.value)}
                               autoFocus
                             />
-                            <span className="filter-custom-suffix">дн.</span>
+                            <span className="filter-custom-suffix">{isEn ? "d" : "дн."}</span>
                           </div>
                           <button
                             type="submit"
                             className="btn btn-cobalt btn-sm filter-custom-apply"
                             disabled={!customDaysInput.trim()}
                           >
-                            Применить
+                            {isEn ? "Apply" : "Применить"}
                           </button>
                         </div>
                       </form>
@@ -1124,10 +1249,20 @@ export default function VentureRadarWorkspace({
                       onClick={() => toggleFilterMenu("team")}
                     >
                       <span className="filter-pill-lbl">
-                        Команда<span className="filter-pill-sep" aria-hidden="true">:</span>
+                        {isEn ? "Team" : "Команда"}<span className="filter-pill-sep" aria-hidden="true">:</span>
                       </span>
                       <span className="filter-pill-val">
-                        {teamFilter === "all" ? "Все" : teamFilter === "solo" ? "Соло" : "+ B2B-сейлз"}
+                        {teamFilter === "all"
+                          ? isEn
+                            ? "All"
+                            : "Все"
+                          : teamFilter === "solo"
+                          ? isEn
+                            ? "Solo"
+                            : "Соло"
+                          : isEn
+                          ? "+ B2B Sales"
+                          : "+ B2B-сейлз"}
                       </span>
                       {teamFilter === "all" && <span className="filter-pill-caret" aria-hidden="true">▾</span>}
                     </button>
@@ -1135,8 +1270,8 @@ export default function VentureRadarWorkspace({
                       <button
                         type="button"
                         className="filter-pill-clear"
-                        aria-label="Сбросить фильтр команды"
-                        title="Сбросить команду"
+                        aria-label={isEn ? "Clear team filter" : "Сбросить фильтр команды"}
+                        title={isEn ? "Reset team" : "Сбросить команду"}
                         onClick={() => setTeamFilter("all")}
                       >
                         ×
@@ -1145,13 +1280,13 @@ export default function VentureRadarWorkspace({
                   </div>
 
                   {openFilter === "team" && (
-                    <div className="filter-popover" role="dialog" aria-label="Фильтр команды">
+                    <div className="filter-popover" role="dialog" aria-label={isEn ? "Team filter" : "Фильтр команды"}>
                       <div className="filter-popover-head">
-                        <span>Формат команды</span>
+                        <span>{isEn ? "Team Setup" : "Формат команды"}</span>
                         <button
                           type="button"
                           className="filter-popover-close"
-                          aria-label="Закрыть меню команды"
+                          aria-label={isEn ? "Close team menu" : "Закрыть меню команды"}
                           onClick={() => setOpenFilter(null)}
                         >
                           ×
@@ -1160,9 +1295,9 @@ export default function VentureRadarWorkspace({
                       <div className="filter-options-list">
                         {(
                           [
-                            ["all", "Все", filterOptionCounts.team.all],
-                            ["solo", "Соло (1 чел.)", filterOptionCounts.team.solo],
-                            ["sales", "+ B2B-сейлз", filterOptionCounts.team.sales],
+                            ["all", isEn ? "All" : "Все", filterOptionCounts.team.all],
+                            ["solo", isEn ? "Solo (1 person)" : "Соло (1 чел.)", filterOptionCounts.team.solo],
+                            ["sales", isEn ? "+ B2B Sales" : "+ B2B-сейлз", filterOptionCounts.team.sales],
                           ] as const
                         ).map(([val, label, count]) => (
                           <button
@@ -1189,7 +1324,7 @@ export default function VentureRadarWorkspace({
                     className="filter-reset-all-btn hide-mobile"
                     onClick={resetWalletFilters}
                   >
-                    Сбросить всё
+                    {isEn ? "Reset all" : "Сбросить всё"}
                   </button>
                 )}
               </div>
@@ -1197,19 +1332,35 @@ export default function VentureRadarWorkspace({
 
             <div className="wallet-status-line no-print">
               <span>
-                Подходит <strong className="mono">{walletFiltered.length}</strong> из{" "}
-                <strong className="mono">{passedRanked.length}</strong> ·{" "}
-                <button
-                  type="button"
-                  className="inline-link-btn"
-                  onClick={() => setActiveTab("rejected")}
-                >
-                  {rejectedList.length} отсеяно щитом
-                </button>
+                {isEn ? (
+                  <>
+                    Matching <strong className="mono">{walletFiltered.length}</strong> of{" "}
+                    <strong className="mono">{passedRanked.length}</strong> ·{" "}
+                    <button
+                      type="button"
+                      className="inline-link-btn"
+                      onClick={() => setActiveTab("rejected")}
+                    >
+                      {rejectedList.length} rejected by gate
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Подходит <strong className="mono">{walletFiltered.length}</strong> из{" "}
+                    <strong className="mono">{passedRanked.length}</strong> ·{" "}
+                    <button
+                      type="button"
+                      className="inline-link-btn"
+                      onClick={() => setActiveTab("rejected")}
+                    >
+                      {rejectedList.length} отсеяно щитом
+                    </button>
+                  </>
+                )}
               </span>
               {hasActiveFilters && (
                 <button type="button" className="inline-link-btn" onClick={resetWalletFilters}>
-                  Сбросить всё
+                  {isEn ? "Reset all" : "Сбросить всё"}
                 </button>
               )}
             </div>
@@ -1217,10 +1368,12 @@ export default function VentureRadarWorkspace({
             {ownerRejections.length > 0 && (
               <div className="top-banner no-print" style={{ marginBottom: 14 }}>
                 <span>
-                  Память отказов активна ({ownerRejections.length}): похожие ниши отмечены предупреждением.
+                  {isEn
+                    ? `Dismissal memory active (${ownerRejections.length}): similar niches are flagged with a warning.`
+                    : `Память отказов активна (${ownerRejections.length}): похожие ниши отмечены предупреждением.`}
                 </span>
                 <button type="button" className="btn btn-sm" onClick={clearOwnerRejections}>
-                  Сбросить память
+                  {isEn ? "Clear memory" : "Сбросить память"}
                 </button>
               </div>
             )}
@@ -1230,12 +1383,14 @@ export default function VentureRadarWorkspace({
               <>
                 {top3Models.length === 0 || !focusedTopModel ? (
                   <div className="empty-filter-card">
-                    <h3>Под текущие ограничения ничего не подошло</h3>
+                    <h3>{isEn ? "No models match current constraints" : "Под текущие ограничения ничего не подошло"}</h3>
                     <p style={{ fontSize: 13.5, color: "var(--ink-muted)", marginTop: 6, marginBottom: 16 }}>
-                      Попробуйте увеличить бюджет до $1 000 или расширить окно первой оплаты до 60–90 дней.
+                      {isEn
+                        ? "Try raising the budget to $1,000 or widening the 1st payment window to 60–90 days."
+                        : "Попробуйте увеличить бюджет до $1 000 или расширить окно первой оплаты до 60–90 дней."}
                     </p>
                     <button type="button" className="btn btn-primary" onClick={resetWalletFilters}>
-                      Сбросить ограничения
+                      {isEn ? "Reset filters" : "Сбросить ограничения"}
                     </button>
                   </div>
                 ) : (
@@ -1272,11 +1427,11 @@ export default function VentureRadarWorkspace({
                                   <div style={{ minWidth: 0 }}>
                                     <div className="tri-sel-title-row">
                                       <span className={`rank-pill ${isActive ? "top1" : ""}`}>
-                                        № {m.rankFromTop}
+                                        {isEn ? `#${m.rankFromTop}` : `№ ${m.rankFromTop}`}
                                       </span>
                                       <span className="tri-sel-name">{m.exampleCompany}</span>
                                     </div>
-                                    <div className="tri-sel-meta">{localizeSector(m.sector)}</div>
+                                    <div className="tri-sel-meta">{localizeSector(m.sector, locale)}</div>
                                   </div>
                                 </div>
 
@@ -1288,8 +1443,16 @@ export default function VentureRadarWorkspace({
                                     e.stopPropagation();
                                     toggleShortlist(m.id);
                                   }}
-                                  title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
-                                  aria-label="Шорт-лист"
+                                  title={
+                                    isShort
+                                      ? isEn
+                                        ? "Remove from shortlist"
+                                        : "Убрать из шорт-листа"
+                                      : isEn
+                                      ? "Add to shortlist"
+                                      : "В шорт-лист"
+                                  }
+                                  aria-label={isEn ? "Shortlist" : "Шорт-лист"}
                                 >
                                   <IconBookmark size={13} filled={isShort} />
                                 </button>
@@ -1301,7 +1464,7 @@ export default function VentureRadarWorkspace({
                                     {m.adjustedProbability90d}
                                   </span>
                                   <span className={`bento-tier-pill ${tierClass}`}>
-                                    {getModelTier(m.adjustedProbability90d)}
+                                    {getModelTier(m.adjustedProbability90d, locale)}
                                   </span>
                                 </span>
                                 <span className="tri-sel-specs mono">
@@ -1318,7 +1481,7 @@ export default function VentureRadarWorkspace({
                         className="btn tri-registry-btn"
                         onClick={() => setPassedView("registry")}
                       >
-                        Все {walletFiltered.length} в Реестре →
+                        {isEn ? `All ${walletFiltered.length} in Registry →` : `Все ${walletFiltered.length} в Реестре →`}
                       </button>
                     </div>
 
@@ -1328,8 +1491,8 @@ export default function VentureRadarWorkspace({
                         const m = focusedTopModel;
                         const isShort = shortlist.includes(m.id);
                         const isComp = compareIds.includes(m.id);
-                        const isSolo = m.teamFitLabel === "Соло";
-                        const miniRoute = buildCompactBentoRoute(m);
+                        const isSolo = m.teamFitKey === "solo";
+                        const miniRoute = buildCompactBentoRoute(m, locale);
 
                         return (
                           <article className="bento-flagship-card">
@@ -1342,17 +1505,21 @@ export default function VentureRadarWorkspace({
                                 />
                                 <div style={{ minWidth: 0 }}>
                                   <div className="bento-flag-title-row">
-                                    <span className="rank-pill dark-tag">№ {m.rankFromTop}</span>
+                                    <span className="rank-pill dark-tag">
+                                      {isEn ? `#${m.rankFromTop}` : `№ ${m.rankFromTop}`}
+                                    </span>
                                     <h2 className="bento-flag-company">{m.exampleCompany}</h2>
                                     {m.isHeuristicFallback && (
-                                      <span className="badge badge-warn">Оценка эвристикой (без LLM)</span>
+                                      <span className="badge badge-warn">
+                                        {isEn ? "Heuristic Estimate (No LLM)" : "Оценка эвристикой (без LLM)"}
+                                      </span>
                                     )}
                                   </div>
                                   <div className="bento-flag-sub">
-                                    {localizeSector(m.sector)} · К5:{" "}
+                                    {localizeSector(m.sector, locale)} · {isEn ? "K5" : "К5"}:{" "}
                                     <span className="mono">
-                                      {formatValuationWithYear(m.companyValuation) ||
-                                        formatValuationShort(m.companyValuation)}
+                                      {formatValuationWithYear(m.companyValuation, locale) ||
+                                        formatValuationShort(m.companyValuation, locale)}
                                     </span>
                                   </div>
                                 </div>
@@ -1363,31 +1530,39 @@ export default function VentureRadarWorkspace({
                                 className={`row-action-btn ${isShort ? "active" : ""}`}
                                 style={{ opacity: isShort ? 1 : 0.6 }}
                                 onClick={() => toggleShortlist(m.id)}
-                                title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
-                                aria-label="В шорт-лист"
+                                title={
+                                  isShort
+                                    ? isEn
+                                      ? "Remove from shortlist"
+                                      : "Убрать из шорт-листа"
+                                    : isEn
+                                    ? "Add to shortlist"
+                                    : "В шорт-лист"
+                                }
+                                aria-label={isEn ? "Add to shortlist" : "В шорт-лист"}
                               >
                                 <IconBookmark size={16} filled={isShort} />
                               </button>
                             </div>
 
                             <div className="bento-rank-reason">
-                              {buildRankReasonLine(m)}
+                              {buildRankReasonLine(m, locale)}
                             </div>
 
                             <p className="bento-flag-desc">{m.name}</p>
 
-                            {/* Unified Compact Context Block: Выручка · Клиент · Рынок */}
+                            {/* Unified Compact Context Block: Revenue · Customer · Market */}
                             <div className="bento-context-unified">
                               <div className="bento-ctx-row">
-                                <span className="bento-ctx-k">Выручка</span>
-                                <span className="bento-ctx-v">{formatRevenueChip(m)}</span>
+                                <span className="bento-ctx-k">{isEn ? "Revenue" : "Выручка"}</span>
+                                <span className="bento-ctx-v">{formatRevenueChip(m, locale)}</span>
                               </div>
                               <div className="bento-ctx-row">
-                                <span className="bento-ctx-k">Клиент</span>
+                                <span className="bento-ctx-k">{isEn ? "Customer" : "Клиент"}</span>
                                 <span className="bento-ctx-v">{m.targetCustomer}</span>
                               </div>
                               <div className="bento-ctx-row">
-                                <span className="bento-ctx-k">Рынок</span>
+                                <span className="bento-ctx-k">{isEn ? "Market" : "Рынок"}</span>
                                 <span className="bento-ctx-v">{m.market}</span>
                               </div>
                             </div>
@@ -1396,8 +1571,9 @@ export default function VentureRadarWorkspace({
                             <div className="bento-metrics-wrap" ref={calcPopoverRef}>
                               <div className="bento-metrics-topbar">
                                 <span className="bento-k-badge mono">
-                                  К1–К5: 5/5 · мин. {getMinCriteriaConfidence(m)}% ·{" "}
-                                  {getConfidenceTierShort(getMinCriteriaConfidence(m))}
+                                  {isEn ? "K1–K5: 5/5 · min." : "К1–К5: 5/5 · мин."}{" "}
+                                  {getMinCriteriaConfidence(m)}% ·{" "}
+                                  {getConfidenceTierShort(getMinCriteriaConfidence(m), locale)}
                                 </span>
                                 <div className="bento-trust-links">
                                   {m.companyUrl && (
@@ -1406,9 +1582,13 @@ export default function VentureRadarWorkspace({
                                       target="_blank"
                                       rel="noreferrer"
                                       className="bento-source-pill"
-                                      title={`Открыть сайт и тарифы ${m.exampleCompany}`}
+                                      title={
+                                        isEn
+                                          ? `Open site & pricing for ${m.exampleCompany}`
+                                          : `Открыть сайт и тарифы ${m.exampleCompany}`
+                                      }
                                     >
-                                      Сайт и тарифы ↗
+                                      {isEn ? "Site & Pricing ↗" : "Сайт и тарифы ↗"}
                                     </a>
                                   )}
                                   {m.sourceUrl && (
@@ -1419,7 +1599,7 @@ export default function VentureRadarWorkspace({
                                       className="bento-source-pill"
                                       title={m.sourceTitle}
                                     >
-                                      Источник К5 ({m.sourceDate.slice(0, 4)}) ↗
+                                      {isEn ? "K5 Source" : "Источник К5"} ({m.sourceDate.slice(0, 4)}) ↗
                                     </a>
                                   )}
                                   <button
@@ -1429,13 +1609,13 @@ export default function VentureRadarWorkspace({
                                     onClick={() => setCalcPopoverOpen((v) => !v)}
                                   >
                                     <span className="calc-info-dot" aria-hidden="true">i</span>
-                                    Как посчитано?
+                                    {isEn ? "How is this scored?" : "Как посчитано?"}
                                   </button>
                                 </div>
                               </div>
 
                               <div className="bento-metrics-strip">
-                                <div className="bento-m-cell" title={HEURISTIC_DISCLAIMER}>
+                                <div className="bento-m-cell" title={getHeuristicDisclaimer(locale)}>
                                   <div className="bento-m-val-row">
                                     <span className="bento-m-val prob mono">{m.adjustedProbability90d}</span>
                                     <span
@@ -1447,25 +1627,25 @@ export default function VentureRadarWorkspace({
                                           : "tier-c"
                                       }`}
                                     >
-                                      {getModelTier(m.adjustedProbability90d)}
+                                      {getModelTier(m.adjustedProbability90d, locale)}
                                     </span>
                                   </div>
-                                  <span className="bento-m-lbl">Индекс 90 дн.</span>
+                                  <span className="bento-m-lbl">{isEn ? "90-Day Index" : "Индекс 90 дн."}</span>
                                 </div>
                                 <div className="bento-m-cell">
                                   <span className="bento-m-val mono">~${m.minBudgetUsd}</span>
-                                  <span className="bento-m-lbl">Бюджет теста</span>
+                                  <span className="bento-m-lbl">{isEn ? "Test Budget" : "Бюджет теста"}</span>
                                 </div>
                                 <div className="bento-m-cell">
                                   <span className="bento-m-val mono">{m.estimatedDaysRange}</span>
-                                  <span className="bento-m-lbl">До 1-й оплаты</span>
+                                  <span className="bento-m-lbl">{isEn ? "To 1st Payment" : "До 1-й оплаты"}</span>
                                 </div>
                                 <div className="bento-m-cell">
                                   <span className="bento-m-val">
                                     {isSolo && <span className="solo-dot inline" />}
-                                    {isSolo ? "Соло" : "B2B-сейлз"}
+                                    {m.teamFitLabel}
                                   </span>
-                                  <span className="bento-m-lbl">Формат старта</span>
+                                  <span className="bento-m-lbl">{isEn ? "Team Mode" : "Формат старта"}</span>
                                 </div>
                               </div>
 
@@ -1473,15 +1653,23 @@ export default function VentureRadarWorkspace({
                                 <div
                                   className="calc-trust-popover"
                                   role="dialog"
-                                  aria-label={`Прозрачность расчёта для ${m.exampleCompany}`}
+                                  aria-label={
+                                    isEn
+                                      ? `Scoring breakdown for ${m.exampleCompany}`
+                                      : `Прозрачность расчёта для ${m.exampleCompany}`
+                                  }
                                 >
                                   <div className="calc-pop-head">
-                                    <span>Как посчитаны цифры · {m.exampleCompany}</span>
+                                    <span>
+                                      {isEn
+                                        ? `How the score is computed · ${m.exampleCompany}`
+                                        : `Как посчитаны цифры · ${m.exampleCompany}`}
+                                    </span>
                                     <button
                                       type="button"
                                       className="calc-pop-close"
                                       onClick={() => setCalcPopoverOpen(false)}
-                                      aria-label="Закрыть обоснование"
+                                      aria-label={isEn ? "Close breakdown" : "Закрыть обоснование"}
                                     >
                                       ✕
                                     </button>
@@ -1489,52 +1677,99 @@ export default function VentureRadarWorkspace({
 
                                   <div className="calc-pop-section">
                                     <div className="calc-pop-lbl">
-                                      Индекс {m.adjustedProbability90d}/100 · критерии К1–К5 (ср. уверенность{" "}
-                                      <strong className="mono">{m.averageConfidence}%</strong> —{" "}
-                                      {formatConfidenceTier(m.averageConfidence)})
+                                      {isEn ? (
+                                        <>
+                                          Index {m.adjustedProbability90d}/100 · K1–K5 gates (avg. confidence{" "}
+                                          <strong className="mono">{m.averageConfidence}%</strong> —{" "}
+                                          {formatConfidenceTier(m.averageConfidence, locale)})
+                                        </>
+                                      ) : (
+                                        <>
+                                          Индекс {m.adjustedProbability90d}/100 · критерии К1–К5 (ср. уверенность{" "}
+                                          <strong className="mono">{m.averageConfidence}%</strong> —{" "}
+                                          {formatConfidenceTier(m.averageConfidence, locale)})
+                                        </>
+                                      )}
                                     </div>
                                     <div className="calc-pop-chips mono">
-                                      <span>К1 Легально: {m.criteria.c1_legal_online.confidence}% ({getConfidenceTierShort(m.criteria.c1_legal_online.confidence)})</span>
-                                      <span>К2 Рекуррент: {m.criteria.c2_recurring.confidence}% ({getConfidenceTierShort(m.criteria.c2_recurring.confidence)})</span>
-                                      <span>К3 Без чужих денег: {m.criteria.c3_no_custody_credit_ins.confidence}% ({getConfidenceTierShort(m.criteria.c3_no_custody_credit_ins.confidence)})</span>
-                                      <span>К4 Без трейдинга/гос: {m.criteria.c4_no_trading_gov.confidence}% ({getConfidenceTierShort(m.criteria.c4_no_trading_gov.confidence)})</span>
-                                      <span>К5 Эталон $300M+: {m.criteria.c5_proven_300m.confidence}% · {formatConfidenceTier(m.criteria.c5_proven_300m.confidence)}</span>
+                                      <span>
+                                        {isEn ? "K1 Legal & Online:" : "К1 Легально:"} {m.criteria.c1_legal_online.confidence}% ({getConfidenceTierShort(m.criteria.c1_legal_online.confidence, locale)})
+                                      </span>
+                                      <span>
+                                        {isEn ? "K2 Recurring:" : "К2 Рекуррент:"} {m.criteria.c2_recurring.confidence}% ({getConfidenceTierShort(m.criteria.c2_recurring.confidence, locale)})
+                                      </span>
+                                      <span>
+                                        {isEn ? "K3 Zero Custody:" : "К3 Без чужих денег:"} {m.criteria.c3_no_custody_credit_ins.confidence}% ({getConfidenceTierShort(m.criteria.c3_no_custody_credit_ins.confidence, locale)})
+                                      </span>
+                                      <span>
+                                        {isEn ? "K4 Non-Trading/Gov:" : "К4 Без трейдинга/гос:"} {m.criteria.c4_no_trading_gov.confidence}% ({getConfidenceTierShort(m.criteria.c4_no_trading_gov.confidence, locale)})
+                                      </span>
+                                      <span>
+                                        {isEn ? "K5 $300M+ Benchmark:" : "К5 Эталон $300M+:"} {m.criteria.c5_proven_300m.confidence}% · {formatConfidenceTier(m.criteria.c5_proven_300m.confidence, locale)}
+                                      </span>
                                     </div>
                                     <div className="calc-pop-note mono">
-                                      Факторы индекса: MVP {m.scoreBreakdown.mvpSpeed}/25 · Оплата {m.scoreBreakdown.timeToFirstDollar}/25 · Канал {m.scoreBreakdown.acquisitionEase}/20 · Барьер {m.scoreBreakdown.lowComplianceFriction}/15 · Окно {m.scoreBreakdown.entryWindow}/15
-                                    </div>
-                                  </div>
-
-                                  <div className="calc-pop-section">
-                                    <div className="calc-pop-lbl">Что изменит оценку</div>
-                                    <div className="calc-pop-note" style={{ color: "var(--ink)" }}>
-                                      {getFalsificationTrigger(m)}
+                                      {isEn
+                                        ? `Index factors: MVP ${m.scoreBreakdown.mvpSpeed}/25 · Payment ${m.scoreBreakdown.timeToFirstDollar}/25 · Channel ${m.scoreBreakdown.acquisitionEase}/20 · Compliance ${m.scoreBreakdown.lowComplianceFriction}/15 · Wedge ${m.scoreBreakdown.entryWindow}/15`
+                                        : `Факторы индекса: MVP ${m.scoreBreakdown.mvpSpeed}/25 · Оплата ${m.scoreBreakdown.timeToFirstDollar}/25 · Канал ${m.scoreBreakdown.acquisitionEase}/20 · Барьер ${m.scoreBreakdown.lowComplianceFriction}/15 · Окно ${m.scoreBreakdown.entryWindow}/15`}
                                     </div>
                                   </div>
 
                                   <div className="calc-pop-section">
                                     <div className="calc-pop-lbl">
-                                      Бюджет теста <strong className="mono">~${m.minBudgetUsd}</strong> и срок{" "}
-                                      <strong className="mono">{m.estimatedDaysRange}</strong>
+                                      {isEn ? "What flips this score" : "Что изменит оценку"}
+                                    </div>
+                                    <div className="calc-pop-note" style={{ color: "var(--ink)" }}>
+                                      {getFalsificationTrigger(m, locale)}
+                                    </div>
+                                  </div>
+
+                                  <div className="calc-pop-section">
+                                    <div className="calc-pop-lbl">
+                                      {isEn ? (
+                                        <>
+                                          Test budget <strong className="mono">~${m.minBudgetUsd}</strong> & timeline{" "}
+                                          <strong className="mono">{m.estimatedDaysRange}</strong>
+                                        </>
+                                      ) : (
+                                        <>
+                                          Бюджет теста <strong className="mono">~${m.minBudgetUsd}</strong> и срок{" "}
+                                          <strong className="mono">{m.estimatedDaysRange}</strong>
+                                        </>
+                                      )}
                                     </div>
                                     <ul className="calc-pop-list">
-                                      <li>Базовый стек (домен, хостинг, аутрич/биллинг): ${m.budgetBreakdown.baseStack}</li>
-                                      <li>Сложность прототипа и API: +${m.budgetBreakdown.prototypeApi}</li>
-                                      <li>Привлечение первых 50–100 лидов: +${m.budgetBreakdown.acquisition}</li>
                                       <li>
-                                        Комплаенс, платежи и сейлз: +${m.budgetBreakdown.complianceSales}
+                                        {isEn
+                                          ? `Core stack (domain, hosting, outreach/billing): $${m.budgetBreakdown.baseStack}`
+                                          : `Базовый стек (домен, хостинг, аутрич/биллинг): $${m.budgetBreakdown.baseStack}`}
                                       </li>
                                       <li>
-                                        Расчётный диапазон по факторам MVP + цикл сделки: {m.estimatedDaysRange} (MVP{" "}
-                                        {m.daysFactors.mvpBuildDays} дн. + сделка {m.daysFactors.salesCycleDays} дн.
-                                        {m.daysFactors.frictionDays > 0 ? ` + барьеры ${m.daysFactors.frictionDays} дн.` : ""})
+                                        {isEn
+                                          ? `Prototype & API complexity: +$${m.budgetBreakdown.prototypeApi}`
+                                          : `Сложность прототипа и API: +$${m.budgetBreakdown.prototypeApi}`}
+                                      </li>
+                                      <li>
+                                        {isEn
+                                          ? `Acquiring first 50–100 leads: +$${m.budgetBreakdown.acquisition}`
+                                          : `Привлечение первых 50–100 лидов: +$${m.budgetBreakdown.acquisition}`}
+                                      </li>
+                                      <li>
+                                        {isEn
+                                          ? `Compliance, payments & sales: +$${m.budgetBreakdown.complianceSales}`
+                                          : `Комплаенс, платежи и сейлз: +$${m.budgetBreakdown.complianceSales}`}
+                                      </li>
+                                      <li>
+                                        {isEn
+                                          ? `Estimated range from MVP + deal cycle: ${m.estimatedDaysRange} (MVP ${m.daysFactors.mvpBuildDays}d + sales cycle ${m.daysFactors.salesCycleDays}d${m.daysFactors.frictionDays > 0 ? ` + friction ${m.daysFactors.frictionDays}d` : ""})`
+                                          : `Расчётный диапазон по факторам MVP + цикл сделки: ${m.estimatedDaysRange} (MVP ${m.daysFactors.mvpBuildDays} дн. + сделка ${m.daysFactors.salesCycleDays} дн.${m.daysFactors.frictionDays > 0 ? ` + барьеры ${m.daysFactors.frictionDays} дн.` : ""})`}
                                       </li>
                                     </ul>
                                   </div>
 
                                   <div className="calc-pop-section">
                                     <div className="calc-pop-lbl">
-                                      Источник масштаба · {m.companyValuation}
+                                      {isEn ? "Scale source" : "Источник масштаба"} · {m.companyValuation}
                                     </div>
                                     <div className="calc-pop-source">
                                       <span>
@@ -1542,12 +1777,12 @@ export default function VentureRadarWorkspace({
                                       </span>
                                       {m.sourceUrl && (
                                         <a href={m.sourceUrl} target="_blank" rel="noreferrer">
-                                          Источник ↗
+                                          {isEn ? "Source ↗" : "Источник ↗"}
                                         </a>
                                       )}
                                     </div>
                                     <div className="calc-pop-disclaimer">
-                                      {HEURISTIC_DISCLAIMER}
+                                      {getHeuristicDisclaimer(locale)}
                                     </div>
                                   </div>
                                 </div>
@@ -1559,14 +1794,19 @@ export default function VentureRadarWorkspace({
                               <div className="bento-rs-cell risk" title={m.failurePoint}>
                                 <IconAlert size={14} />
                                 <div className="bento-rs-text">
-                                  <span className="bento-risk-title">Главный риск:</span>{" "}
+                                  <span className="bento-risk-title">{isEn ? "Key risk:" : "Главный риск:"}</span>{" "}
                                   <span>{trimClean(m.failurePoint, 165)}</span>
                                 </div>
                               </div>
                               <div className="bento-rs-cell stopcock">
                                 <div className="bento-rs-text">
-                                  <span className="bento-stop-title">Стоп-кран (День 14):</span>{" "}
-                                  <span>{miniRoute[2]?.detail || "меньше 2 демо или 3 ответов с 50 касаний"}</span>
+                                  <span className="bento-stop-title">{isEn ? "Stop-cock (Day 14):" : "Стоп-кран (День 14):"}</span>{" "}
+                                  <span>
+                                    {miniRoute[2]?.detail ||
+                                      (isEn
+                                        ? "fewer than 2 demos or 3 replies from 50 outreach touches"
+                                        : "меньше 2 демо или 3 ответов с 50 касаний")}
+                                  </span>
                                 </div>
                               </div>
                             </div>
@@ -1577,25 +1817,33 @@ export default function VentureRadarWorkspace({
                                 className="btn btn-cobalt bento-launch-btn"
                                 onClick={() => setSelectedId(m.id)}
                               >
-                                Открыть Launch Kit →
+                                {isEn ? "Open Launch Kit →" : "Открыть Launch Kit →"}
                               </button>
                               <button
                                 type="button"
                                 className={`btn ${isComp ? "btn-accent" : ""}`}
                                 onClick={() => toggleCompare(m.id)}
                               >
-                                {isComp ? "В сравнении ✓" : "В сравнение"}
+                                {isComp ? (isEn ? "Comparing ✓" : "В сравнении ✓") : isEn ? "Compare" : "В сравнение"}
                               </button>
                               <button
                                 type="button"
                                 className="bento-rejected-link"
                                 onClick={() => setActiveTab("rejected")}
                               >
-                                Отсеяно <span className="mono">{rejectedList.length}</span> моделей → почему
+                                {isEn ? (
+                                  <>
+                                    Rejected <span className="mono">{rejectedList.length}</span> models → why
+                                  </>
+                                ) : (
+                                  <>
+                                    Отсеяно <span className="mono">{rejectedList.length}</span> моделей → почему
+                                  </>
+                                )}
                               </button>
                             </div>
 
-                            {/* Collapsible Bottom AI Bar: Кай (AI) */}
+                            {/* Collapsible Bottom AI Bar: Kai (AI) */}
                             <KaiAssistantWidget
                               inlineMode={true}
                               totalModels={allModels.length}
@@ -1605,7 +1853,15 @@ export default function VentureRadarWorkspace({
                               focusedModel={focusedTopModel}
                               neighborModel={neighborTopModel}
                               activeDrawerModel={selectedModel}
-                              strategyLabel={teamFilter === "sales" ? "Команда + B2B-сейлз" : "1 специалист · Self-Serve"}
+                              strategyLabel={
+                                teamFilter === "sales"
+                                  ? isEn
+                                    ? "Team + B2B Sales"
+                                    : "Команда + B2B-сейлз"
+                                  : isEn
+                                  ? "Solo Founder · Self-Serve"
+                                  : "1 специалист · Self-Serve"
+                              }
                               budgetLabel={budgetText}
                               teamLabel={teamText}
                               daysLabel={daysText}
@@ -1643,22 +1899,33 @@ export default function VentureRadarWorkspace({
               />
             )}
 
-            {/* 3D. VIEW: РЕЕСТР (Detoxed 4-Column Formal Table) */}
+            {/* 3D. VIEW: REGISTRY */}
             {passedView === "registry" && (
               <>
                 <div className="funnel-strip-bar no-print" style={{ marginBottom: 12 }}>
                   <span className="funnel-strip-metrics mono">
-                    Поток источников: <strong>{funnelStats.rawScanned}</strong> → Глубокий разбор:{" "}
-                    <strong>{Math.max(funnelStats.screened, allModels.length)}</strong> → Допущено (К1–К5):{" "}
-                    <strong className="funnel-pass">{passedRanked.length}</strong> · Отсеяно:{" "}
-                    <strong className="funnel-fail">{rejectedList.length}</strong>
+                    {isEn ? (
+                      <>
+                        Source stream: <strong>{funnelStats.rawScanned}</strong> → Deep screen:{" "}
+                        <strong>{Math.max(funnelStats.screened, allModels.length)}</strong> → Passed (K1–K5):{" "}
+                        <strong className="funnel-pass">{passedRanked.length}</strong> · Rejected:{" "}
+                        <strong className="funnel-fail">{rejectedList.length}</strong>
+                      </>
+                    ) : (
+                      <>
+                        Поток источников: <strong>{funnelStats.rawScanned}</strong> → Глубокий разбор:{" "}
+                        <strong>{Math.max(funnelStats.screened, allModels.length)}</strong> → Допущено (К1–К5):{" "}
+                        <strong className="funnel-pass">{passedRanked.length}</strong> · Отсеяно:{" "}
+                        <strong className="funnel-fail">{rejectedList.length}</strong>
+                      </>
+                    )}
                   </span>
                   <button
                     type="button"
                     className="btn btn-sm btn-accent"
                     onClick={() => openScanner("batch")}
                   >
-                    Авто-поиск (YC + Show HN)
+                    {isEn ? "Auto-Scan (YC + Show HN)" : "Авто-поиск (YC + Show HN)"}
                   </button>
                 </div>
 
@@ -1670,37 +1937,45 @@ export default function VentureRadarWorkspace({
                       className="search-input"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Поиск компании или категории..."
+                      placeholder={isEn ? "Search company, model, or category..." : "Поиск компании или категории..."}
                     />
                   </div>
 
                   <StyledSelectSheet
                     value={sortMode}
                     onChange={(val) => setSortMode(val)}
-                    sheetTitle="Сортировка реестра"
-                    ariaLabel="Порядок рейтинга"
+                    sheetTitle={isEn ? "Registry Sort" : "Сортировка реестра"}
+                    ariaLabel={isEn ? "Ranking order" : "Порядок рейтинга"}
                     showSortIcon={true}
                     options={
                       [
                         {
                           value: "top_desc",
-                          title: "От сильных к слабым",
-                          subtitle: `Сначала лидеры по индексу запуска за 90 дней (№ 1 → № ${passedRanked.length})`,
+                          title: isEn ? "Strongest first" : "От сильных к слабым",
+                          subtitle: isEn
+                            ? `Top 90-day launch index first (#1 → #${passedRanked.length})`
+                            : `Сначала лидеры по индексу запуска за 90 дней (№ 1 → № ${passedRanked.length})`,
                         },
                         {
                           value: "tz_asc",
-                          title: "От слабых к сильным (по ТЗ)",
-                          subtitle: `Возрастающий порядок рейтинга согласно ТЗ (№ ${passedRanked.length} → № 1)`,
+                          title: isEn ? "Weakest to strongest (spec)" : "От слабых к сильным (по ТЗ)",
+                          subtitle: isEn
+                            ? `Ascending launch probability order per spec (#${passedRanked.length} → #1)`
+                            : `Возрастающий порядок рейтинга согласно ТЗ (№ ${passedRanked.length} → № 1)`,
                         },
                         {
                           value: "capital_light",
-                          title: "Мин. бюджет старта",
-                          subtitle: "Сначала модели с самыми низкими затратами на тест",
+                          title: isEn ? "Lowest start budget" : "Мин. бюджет старта",
+                          subtitle: isEn
+                            ? "Models with the lowest test cost first"
+                            : "Сначала модели с самыми низкими затратами на тест",
                         },
                         {
                           value: "fast_first_dollar",
-                          title: "Быстрая 1-я оплата",
-                          subtitle: "Сначала модели с минимальным сроком до первых денег",
+                          title: isEn ? "Fastest 1st payment" : "Быстрая 1-я оплата",
+                          subtitle: isEn
+                            ? "Shortest estimated time to first revenue first"
+                            : "Сначала модели с минимальным сроком до первых денег",
                         },
                       ] as StyledSelectOption<typeof sortMode>[]
                     }
@@ -1709,20 +1984,20 @@ export default function VentureRadarWorkspace({
 
                 <div className="deal-list-card">
                   <div className="deal-list-head">
-                    <span>Модель и компания</span>
-                    <span>Выручка и рынок</span>
-                    <span>К1–К5 (мин. увер.)</span>
-                    <span>Старт и бюджет</span>
-                    <span>Индекс и срок</span>
-                    <span style={{ textAlign: "right" }}>Действия</span>
+                    <span>{isEn ? "Model & Company" : "Модель и компания"}</span>
+                    <span>{isEn ? "Revenue & Market" : "Выручка и рынок"}</span>
+                    <span>{isEn ? "K1–K5 (min conf.)" : "К1–К5 (мин. увер.)"}</span>
+                    <span>{isEn ? "Start & Budget" : "Старт и бюджет"}</span>
+                    <span>{isEn ? "Index & Window" : "Индекс и срок"}</span>
+                    <span style={{ textAlign: "right" }}>{isEn ? "Actions" : "Действия"}</span>
                   </div>
 
                   {registryRows.map((m) => {
                     const isShort = shortlist.includes(m.id);
                     const isTop3 = (m.rankFromTop || 99) <= 3 && !m.ownerDismissed;
-                    const isSolo = m.teamFitLabel === "Соло";
-                    const ruSector = localizeSector(m.sector);
-                    const shortVal = formatValuationShort(m.companyValuation);
+                    const isSolo = m.teamFitKey === "solo";
+                    const locSector = localizeSector(m.sector, locale);
+                    const shortVal = formatValuationShort(m.companyValuation, locale);
                     const minConf = getMinCriteriaConfidence(m);
 
                     return (
@@ -1735,33 +2010,39 @@ export default function VentureRadarWorkspace({
                         onKeyDown={(e) => e.key === "Enter" && setSelectedId(m.id)}
                       >
                         <div className="deal-col-model hide-mobile">
-                          <span className={`rank-num ${isTop3 ? "top" : ""}`}>№ {m.rankFromTop}</span>
+                          <span className={`rank-num ${isTop3 ? "top" : ""}`}>
+                            {isEn ? `#${m.rankFromTop}` : `№ ${m.rankFromTop}`}
+                          </span>
                           <CompanyLogo domain={m.companyDomain} company={m.exampleCompany} size={36} />
                           <div className="deal-text">
                             <div className="deal-title-line">
                               <span className="deal-company">{m.exampleCompany}</span>
                               {m.isHeuristicFallback && (
-                                <span className="badge badge-warn">Оценка эвристикой (без LLM)</span>
+                                <span className="badge badge-warn">
+                                  {isEn ? "Heuristic Estimate (No LLM)" : "Оценка эвристикой (без LLM)"}
+                                </span>
                               )}
                               {m.isLiveScanned && !m.isHeuristicFallback && (
                                 <span className="badge badge-live">LIVE</span>
                               )}
-                              {m.ownerDismissed && <span className="badge badge-fail">Отклонено</span>}
+                              {m.ownerDismissed && (
+                                <span className="badge badge-fail">{isEn ? "Dismissed" : "Отклонено"}</span>
+                              )}
                               {m.antipatternWarning && (
                                 <span className="badge badge-warn" title={m.antipatternWarning}>
-                                  <IconAlert size={10} /> Антипаттерн
+                                  <IconAlert size={10} /> {isEn ? "Anti-pattern" : "Антипаттерн"}
                                 </span>
                               )}
                             </div>
                             <div className="deal-meta-line">
-                              {ruSector} · <span className="mono">{shortVal}</span>
+                              {locSector} · <span className="mono">{shortVal}</span>
                             </div>
                           </div>
                         </div>
 
                         <div className="deal-col-rev hide-mobile">
                           <div className="deal-rev-check mono">
-                            {extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd)}
+                            {extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd, locale)}
                           </div>
                           <div className="deal-meta-line">{trimClean(m.market, 28)}</div>
                         </div>
@@ -1769,13 +2050,13 @@ export default function VentureRadarWorkspace({
                         <div className="deal-col-crit hide-mobile">
                           <span className="badge badge-pass mono">5/5</span>
                           <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-secondary)" }}>
-                            {minConf}% · {getConfidenceTierShort(minConf)}
+                            {minConf}% · {getConfidenceTierShort(minConf, locale)}
                           </span>
                         </div>
 
                         <div className="deal-col-start hide-mobile">
                           {isSolo && <span className="solo-dot" aria-hidden="true" />}
-                          <span>{isSolo ? "Соло" : "B2B-сейлз"}</span>
+                          <span>{m.teamFitLabel}</span>
                           <span className="start-sep">·</span>
                           <span className="mono start-budget">~${m.minBudgetUsd}</span>
                         </div>
@@ -1795,8 +2076,16 @@ export default function VentureRadarWorkspace({
                             type="button"
                             className={`row-action-btn ${isShort ? "active" : ""}`}
                             onClick={() => toggleShortlist(m.id)}
-                            title={isShort ? "Убрать из шорт-листа" : "В шорт-лист"}
-                            aria-label="Шорт-лист"
+                            title={
+                              isShort
+                                ? isEn
+                                  ? "Remove from shortlist"
+                                  : "Убрать из шорт-листа"
+                                : isEn
+                                ? "Add to shortlist"
+                                : "В шорт-лист"
+                            }
+                            aria-label={isEn ? "Shortlist" : "Шорт-лист"}
                           >
                             <IconBookmark size={14} filled={isShort} />
                           </button>
@@ -1804,8 +2093,8 @@ export default function VentureRadarWorkspace({
                             type="button"
                             className="row-action-btn row-action-arrow"
                             onClick={() => setSelectedId(m.id)}
-                            title="План на 90 дней"
-                            aria-label="Открыть"
+                            title={isEn ? "90-Day Plan" : "План на 90 дней"}
+                            aria-label={isEn ? "Open" : "Открыть"}
                           >
                             →
                           </button>
@@ -1821,19 +2110,19 @@ export default function VentureRadarWorkspace({
                                   <span className="deal-company">{m.exampleCompany}</span>
                                 </div>
                                 <div className="deal-meta-line">
-                                  {ruSector} · <span className="mono">{shortVal}</span>
+                                  {locSector} · <span className="mono">{shortVal}</span>
                                 </div>
                               </div>
                             </div>
                             <span className={`rank-num ${isTop3 ? "top" : ""}`} style={{ width: "auto" }}>
-                              № {m.rankFromTop}
+                              {isEn ? `#${m.rankFromTop}` : `№ ${m.rankFromTop}`}
                             </span>
                           </div>
 
                           <div className="mobile-card-mid">
                             <div className="deal-col-start" style={{ fontSize: 13 }}>
                               {isSolo && <span className="solo-dot" aria-hidden="true" />}
-                              <span>{isSolo ? "Соло" : "B2B-сейлз"}</span>
+                              <span>{m.teamFitLabel}</span>
                               <span className="start-sep">·</span>
                               <span className="mono start-budget">~${m.minBudgetUsd}</span>
                             </div>
@@ -1863,13 +2152,13 @@ export default function VentureRadarWorkspace({
           <>
             <div className="control-bar no-print" style={{ marginBottom: 14 }}>
               {[
-                ["ALL", `Все (${rejectCounts.ALL})`],
-                ["К1", `К1 · Лицензия / Офлайн (${rejectCounts.К1})`],
-                ["К2", `К2 · Разовые (${rejectCounts.К2})`],
-                ["К3", `К3 · Чужие деньги (${rejectCounts.К3})`],
-                ["К4", `К4 · Трейдинг / Гос (${rejectCounts.К4})`],
-                ["К5", `К5 · <$300M (${rejectCounts.К5})`],
-                ["ГЕО", `СНГ (${rejectCounts.ГЕО})`],
+                ["ALL", isEn ? `All (${rejectCounts.ALL})` : `Все (${rejectCounts.ALL})`],
+                ["K1", isEn ? `K1 · License / Offline (${rejectCounts.K1})` : `К1 · Лицензия / Офлайн (${rejectCounts.K1})`],
+                ["K2", isEn ? `K2 · One-off (${rejectCounts.K2})` : `К2 · Разовые (${rejectCounts.K2})`],
+                ["K3", isEn ? `K3 · Custody / Credit (${rejectCounts.K3})` : `К3 · Чужие деньги (${rejectCounts.K3})`],
+                ["K4", isEn ? `K4 · Trading / Gov (${rejectCounts.K4})` : `К4 · Трейдинг / Гос (${rejectCounts.K4})`],
+                ["K5", isEn ? `K5 · <$300M (${rejectCounts.K5})` : `К5 · <$300M (${rejectCounts.K5})`],
+                ["GEO", isEn ? `CIS (${rejectCounts.GEO})` : `СНГ (${rejectCounts.GEO})`],
               ].map(([code, label]) => (
                 <button
                   key={code}
@@ -1884,10 +2173,10 @@ export default function VentureRadarWorkspace({
 
             <div className="deal-list-card">
               <div className="deal-head-rejected">
-                <span>Фильтр</span>
-                <span>Компания</span>
-                <span>Причина отсева</span>
-                <span style={{ textAlign: "right" }}>Источник</span>
+                <span>{isEn ? "Gate" : "Фильтр"}</span>
+                <span>{isEn ? "Company" : "Компания"}</span>
+                <span>{isEn ? "Rejection Reason" : "Причина отсева"}</span>
+                <span style={{ textAlign: "right" }}>{isEn ? "Source" : "Источник"}</span>
               </div>
 
               {filteredRejected.map((m) => (
@@ -1911,13 +2200,16 @@ export default function VentureRadarWorkspace({
                     <div style={{ minWidth: 0 }}>
                       <div className="deal-company">{m.exampleCompany}</div>
                       <div className="deal-meta-line">
-                        {localizeSector(m.sector)} · <span className="mono">{formatValuationShort(m.companyValuation)}</span>
+                        {localizeSector(m.sector, locale)} · <span className="mono">{formatValuationShort(m.companyValuation, locale)}</span>
                       </div>
                     </div>
                   </div>
 
                   <div style={{ fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.45 }}>
-                    {m.primaryRejectReason || "Отключена запретом платёжного сплита в стратегии."}
+                    {m.primaryRejectReason ||
+                      (isEn
+                        ? "Disabled by the payment-split restriction in strategy."
+                        : "Отключена запретом платёжного сплита в стратегии.")}
                   </div>
 
                   <div className="rejected-source-cell" onClick={(e) => e.stopPropagation()}>
@@ -1951,13 +2243,13 @@ export default function VentureRadarWorkspace({
                 <div className="decision-memo-head">
                   <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src="/images/kai-avatar.jpg?v=3" alt="Кай" className="kai-head-avatar" />
+                    <img src="/images/kai-avatar.jpg?v=3" alt={isEn ? "Kai" : "Кай"} className="kai-head-avatar" />
                     <div>
                       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                         <div className="kpi-lbl" style={{ color: "#93C5FD" }}>
-                          Вердикт Кая · Выбор 1 финалиста
+                          {isEn ? "Kai's Verdict · Pick 1 Finalist" : "Вердикт Кая · Выбор 1 финалиста"}
                         </div>
-                        <span className="ai-disclaimer-badge dark">{AI_VERDICT_BADGE}</span>
+                        <span className="ai-disclaimer-badge dark">{getAiVerdictBadge(locale)}</span>
                       </div>
                       <h3 style={{ color: "#FFFFFF", fontSize: 19, marginTop: 2 }}>
                         {decisionMemo.headline}
@@ -1970,7 +2262,7 @@ export default function VentureRadarWorkspace({
                     style={{ background: "#FFFFFF", color: "#111827", borderColor: "#FFFFFF" }}
                     onClick={() => setSelectedId(decisionMemo.winner.id)}
                   >
-                    Открыть план {decisionMemo.winner.exampleCompany} →
+                    {isEn ? `Open ${decisionMemo.winner.exampleCompany} Plan →` : `Открыть план ${decisionMemo.winner.exampleCompany} →`}
                   </button>
                 </div>
 
@@ -1984,7 +2276,7 @@ export default function VentureRadarWorkspace({
                   <div className="decision-postponed">
                     {decisionMemo.postponed.map((p) => (
                       <div key={p.model.id} className="decision-postponed-item">
-                        <strong>№ {p.model.rankFromTop} {p.model.exampleCompany}:</strong>{" "}
+                        <strong>{isEn ? `#${p.model.rankFromTop}` : `№ ${p.model.rankFromTop}`} {p.model.exampleCompany}:</strong>{" "}
                         <span>{p.reason}</span>
                       </div>
                     ))}
@@ -2005,9 +2297,13 @@ export default function VentureRadarWorkspace({
                 }}
               >
                 <div>
-                  <h3 style={{ marginBottom: 3 }}>Сравнение финалистов (до 4 моделей)</h3>
+                  <h3 style={{ marginBottom: 3 }}>
+                    {isEn ? "Compare Finalists (up to 4 models)" : "Сравнение финалистов (до 4 моделей)"}
+                  </h3>
                   <div style={{ fontSize: 12.8, color: "var(--ink-muted)" }}>
-                    Отбирайте модели через «Колоду» или добавляйте вручную ниже.
+                    {isEn
+                      ? "Pick candidates in Deck mode or add them manually below."
+                      : "Отбирайте модели через «Колоду» или добавляйте вручную ниже."}
                   </div>
                 </div>
                 <CompareModelPicker
@@ -2015,12 +2311,15 @@ export default function VentureRadarWorkspace({
                   selectedCount={compareModels.length}
                   maxCount={4}
                   onSelectModel={(id) => toggleCompare(id)}
+                  extraSearchById={rawSearchById}
                 />
               </div>
 
               {compareModels.length === 0 ? (
                 <div style={{ color: "var(--ink-muted)", padding: "16px 0" }}>
-                  Отберите 2–4 финалиста в режиме «Колода» или выберите модели из списка выше.
+                  {isEn
+                    ? "Swipe 2–4 finalists in Deck mode or add models using the button above."
+                    : "Отберите 2–4 финалиста в режиме «Колода» или выберите модели из списка выше."}
                 </div>
               ) : (
                 <>
@@ -2028,12 +2327,12 @@ export default function VentureRadarWorkspace({
                     <table className="radar-table">
                       <thead>
                         <tr>
-                          <th style={{ width: 170 }}>Параметр</th>
+                          <th style={{ width: 170 }}>{isEn ? "Metric" : "Параметр"}</th>
                           {compareModels.map((m) => (
                             <th key={m.id}>
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                                 <span style={{ color: "var(--ink)" }}>
-                                  № {m.rankFromTop || "-"} {m.exampleCompany}
+                                  {isEn ? `#${m.rankFromTop || "-"}` : `№ ${m.rankFromTop || "-"}`} {m.exampleCompany}
                                 </span>
                                 <button
                                   type="button"
@@ -2049,7 +2348,7 @@ export default function VentureRadarWorkspace({
                       </thead>
                       <tbody>
                         <tr>
-                          <td style={{ fontWeight: 500 }}>Индекс 90 дн. и срок</td>
+                          <td style={{ fontWeight: 500 }}>{isEn ? "90d Index & Window" : "Индекс 90 дн. и срок"}</td>
                           {compareModels.map((m) => (
                             <td key={m.id}>
                               <span className="mono" style={{ fontWeight: 600 }}>{m.adjustedProbability90d}/100</span>{" "}
@@ -2060,7 +2359,7 @@ export default function VentureRadarWorkspace({
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 500 }}>Старт · Бюджет</td>
+                          <td style={{ fontWeight: 500 }}>{isEn ? "Team · Budget" : "Старт · Бюджет"}</td>
                           {compareModels.map((m) => (
                             <td key={m.id}>
                               <span>{m.teamFitLabel}</span> · <span className="mono">~${m.minBudgetUsd}</span>
@@ -2068,13 +2367,13 @@ export default function VentureRadarWorkspace({
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 500 }}>Формат выручки</td>
+                          <td style={{ fontWeight: 500 }}>{isEn ? "Revenue Model" : "Формат выручки"}</td>
                           {compareModels.map((m) => (
                             <td key={m.id} style={{ fontSize: 13 }}>{m.revenueFormat}</td>
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 500 }}>Клин против гиганта</td>
+                          <td style={{ fontWeight: 500 }}>{isEn ? "Wedge vs. Giant" : "Клин против гиганта"}</td>
                           {compareModels.map((m) => (
                             <td key={m.id} style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
                               {m.blueprint90d?.wedgeAgainstGiant || "—"}
@@ -2082,7 +2381,7 @@ export default function VentureRadarWorkspace({
                           ))}
                         </tr>
                         <tr>
-                          <td style={{ fontWeight: 500 }}>Точка отказа</td>
+                          <td style={{ fontWeight: 500 }}>{isEn ? "Failure Point" : "Точка отказа"}</td>
                           {compareModels.map((m) => (
                             <td key={m.id} style={{ fontSize: 13, color: "var(--warn)" }}>
                               {m.failurePoint}
@@ -2097,7 +2396,9 @@ export default function VentureRadarWorkspace({
                     {compareModels.map((m) => (
                       <div key={m.id} className="info-panel" style={{ display: "grid", gap: 6 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <span className="rank-pill top1">№ {m.rankFromTop} {m.exampleCompany}</span>
+                          <span className="rank-pill top1">
+                            {isEn ? `#${m.rankFromTop}` : `№ ${m.rankFromTop}`} {m.exampleCompany}
+                          </span>
                           <span className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
                             {m.adjustedProbability90d}/100 · {m.estimatedDaysRange} · ~${m.minBudgetUsd}
                           </span>
@@ -2115,10 +2416,12 @@ export default function VentureRadarWorkspace({
 
             {/* SHORTLIST */}
             <div className="memo-card">
-              <h3>Шорт-лист ({shortlistedModels.length})</h3>
+              <h3>{isEn ? `Shortlist (${shortlistedModels.length})` : `Шорт-лист (${shortlistedModels.length})`}</h3>
               {shortlistedModels.length === 0 ? (
                 <div style={{ color: "var(--ink-muted)" }}>
-                  Нажмите на значок закладки у любой модели, чтобы отложить её в шорт-лист запуска.
+                  {isEn
+                    ? "Click the bookmark icon on any model to save it to your launch shortlist."
+                    : "Нажмите на значок закладки у любой модели, чтобы отложить её в шорт-лист запуска."}
                 </div>
               ) : (
                 <div style={{ display: "grid", gap: 8 }}>
@@ -2131,15 +2434,17 @@ export default function VentureRadarWorkspace({
                     >
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span className="rank-pill top1">№ {m.rankFromTop || "-"}</span>
+                          <span className="rank-pill top1">
+                            {isEn ? `#${m.rankFromTop || "-"}` : `№ ${m.rankFromTop || "-"}`}
+                          </span>
                           <strong>{m.exampleCompany}</strong>
-                          <span style={{ color: "var(--ink-muted)" }}>{localizeSector(m.sector)}</span>
+                          <span style={{ color: "var(--ink-muted)" }}>{localizeSector(m.sector, locale)}</span>
                           <span className="mono" style={{ fontWeight: 600 }}>{m.adjustedProbability90d}/100</span>
                           <span className="mono" style={{ color: "var(--ink-muted)" }}>~${m.minBudgetUsd}</span>
                         </div>
                         {notes[m.id] && (
                           <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 4 }}>
-                            Заметка: {notes[m.id]}
+                            {isEn ? "Note:" : "Заметка:"} {notes[m.id]}
                           </div>
                         )}
                       </div>
@@ -2151,7 +2456,7 @@ export default function VentureRadarWorkspace({
                           toggleShortlist(m.id);
                         }}
                       >
-                        Убрать
+                        {isEn ? "Remove" : "Убрать"}
                       </button>
                     </div>
                   ))}
@@ -2178,7 +2483,7 @@ export default function VentureRadarWorkspace({
           />
         )}
 
-        {/* Background listener so Dossier "Спросить Кая" works when not in Top-3 view */}
+        {/* Background listener so Dossier "Ask Kai" works when not in Top-3 view */}
         {!(activeTab === "passed" && passedView === "top3" && focusedTopModel) && (
           <KaiAssistantWidget
             inlineMode={false}
@@ -2189,7 +2494,15 @@ export default function VentureRadarWorkspace({
             focusedModel={focusedTopModel}
             neighborModel={neighborTopModel}
             activeDrawerModel={selectedModel}
-            strategyLabel={teamFilter === "sales" ? "Команда + B2B-сейлз" : "1 специалист · Self-Serve"}
+            strategyLabel={
+              teamFilter === "sales"
+                ? isEn
+                  ? "Team + B2B Sales"
+                  : "Команда + B2B-сейлз"
+                : isEn
+                ? "Solo Founder · Self-Serve"
+                : "1 специалист · Self-Serve"
+            }
             budgetLabel={budgetText}
             teamLabel={teamText}
             daysLabel={daysText}
@@ -2228,7 +2541,7 @@ export default function VentureRadarWorkspace({
       />
 
       {/* FLAGSHIP GLASSMORPHIC MOBILE DOCK */}
-      <nav className="mobile-bottom-nav no-print" aria-label="Мобильная навигация">
+      <nav className="mobile-bottom-nav no-print" aria-label={isEn ? "Mobile navigation" : "Мобильная навигация"}>
         <button
           type="button"
           className={`mob-nav-btn ${activeTab === "passed" ? "active" : ""}`}
@@ -2238,7 +2551,7 @@ export default function VentureRadarWorkspace({
             <NavLaunchIcon active={activeTab === "passed"} size={20} />
             <span className="mob-nav-badge">{walletFiltered.length}</span>
           </span>
-          <span className="mob-nav-label">Запуск</span>
+          <span className="mob-nav-label">{isEn ? "Launch" : "Запуск"}</span>
         </button>
         <button
           type="button"
@@ -2249,18 +2562,18 @@ export default function VentureRadarWorkspace({
             <NavRejectedIcon active={activeTab === "rejected"} size={20} />
             <span className="mob-nav-badge">{rejectedList.length}</span>
           </span>
-          <span className="mob-nav-label">Отсев</span>
+          <span className="mob-nav-label">{isEn ? "Rejected" : "Отсев"}</span>
         </button>
         <button
           type="button"
           className="mob-nav-btn scan-cta"
           onClick={() => openScanner("single")}
-          aria-label="Сканировать бизнес-модель"
+          aria-label={isEn ? "Scan a business model" : "Сканировать бизнес-модель"}
         >
           <span className="mob-nav-icon-wrap">
             <NavScanIcon size={20} />
           </span>
-          <span className="mob-nav-label">Скан</span>
+          <span className="mob-nav-label">{isEn ? "Scan" : "Скан"}</span>
         </button>
         <button
           type="button"
@@ -2271,7 +2584,7 @@ export default function VentureRadarWorkspace({
             <NavCompareIcon active={activeTab === "compare"} size={20} />
             <span className="mob-nav-badge">{compareModels.length}</span>
           </span>
-          <span className="mob-nav-label">Сравн.</span>
+          <span className="mob-nav-label">{isEn ? "Compare" : "Сравн."}</span>
         </button>
         <button
           type="button"
@@ -2281,7 +2594,7 @@ export default function VentureRadarWorkspace({
           <span className="mob-nav-icon-wrap">
             <NavSystemIcon active={activeTab === "audit"} size={20} />
           </span>
-          <span className="mob-nav-label">Система</span>
+          <span className="mob-nav-label">{isEn ? "System" : "Система"}</span>
         </button>
       </nav>
     </>

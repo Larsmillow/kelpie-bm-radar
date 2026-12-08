@@ -1,8 +1,17 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AI_VERDICT_BADGE } from "@/lib/formatters";
+import { Locale, useLocale } from "@/lib/i18n";
+import { getAiVerdictBadge } from "@/lib/formatters";
 import { EvaluatedModel } from "@/lib/scoring";
+
+interface KaiMsg {
+  role: "user" | "assistant";
+  content: string;
+  openModelId?: string | null;
+}
+
+type KaiPerspective = "investor" | "skeptic";
 
 interface Props {
   inlineMode?: boolean;
@@ -20,61 +29,60 @@ interface Props {
   onOpenModel: (id: string) => void;
 }
 
-interface KaiMsg {
-  role: "user" | "assistant";
-  content: string;
-  openModelId?: string | null;
-}
-
-type KaiPerspective = "investor" | "skeptic";
-
-const SKEPTIC_COUNTERARGS: Record<string, string> = {
-  "bm-01-missed-call-sms-local":
-    "1) Риск высокого оттока в сегменте локального МСБ: владелец автосервиса или клиники может отменить подписку после 2 тихих недель без видимых новых заявок. 2) Без интеграции в CRM или запись клиники (ServiceTitan/Dentrix) продукт воспринимается как обычный виджет, который легко заменить.",
-  "bm-24-interactive-lead-quiz-typeform":
-    "1) Риск превращения в «разовый опросник»: если форма не встроена напрямую в платный рекламный трафик с расчётом сметы, клиент отменяет подписку после окончания первого запуска. 2) Низкий барьер копирования базовых шагов бесплатными конструкторами вроде Tally или встроенных квизов CMS.",
-  "bm-23-no-code-automation-zapier":
-    "1) Риск поломки при любом обновлении внешнего API целевой CRM — поддержка чужих интеграций способна съесть всё время команды. 2) Встроенные бесплатные вебхуки внутри самих платформ (HubSpot/Pipedrive) забирают простые сценарии.",
-  "bm-04-b2b-scheduling-routing":
-    "1) На базовом уровне рынок задушен бесплатными слотами (Cal.com, встроенные календари Google/HubSpot). 2) Конверсия триала падает после первого месяца, если не встроиться в глубокую маршрутизацию лидов с платного трафика.",
-  "bm-02-ecom-ai-helpdesk":
-    "1) Сезонный отток D2C-брендов после спада рекламного трафика и зависимость от правил App Store самого Shopify. 2) Один неверный ответ бота по возврату или скидке стоит клиенту прямой маржи и убивает продление после триала.",
-  "bm-03-barber-vertical-saas":
-    "1) Барбершопы уже сидят на Fresha/Booksy с готовой витриной — уговорить перенести базу из 1 500 постоянных клиентов ради новой программы тяжело. 2) Некастодиальный эквайринг режет комиссионную маржу, а саппорт офлайн-мастеров съедает время.",
-};
-
 function buildInstantDealVerdict(
   model: EvaluatedModel | null,
-  perspective: KaiPerspective
+  perspective: KaiPerspective,
+  locale: Locale
 ): string {
   if (!model) {
-    return "Выберите модель из списка слева — оценю экономику масштаба и скрытые контраргументы.";
+    return locale === "en"
+      ? "Adjust budget or timeline filters above so the radar can surface an active test target."
+      : "Смягчите фильтр бюджета или срока выше, чтобы подобрать активную цель для теста.";
+  }
+
+  const company = model.exampleCompany;
+  const prob = model.adjustedProbability90d;
+  const days = model.estimatedDaysRange;
+  const budget = model.minBudgetUsd;
+  const arpu = model.blueprint90d?.defaultArpuUsd || 149;
+
+  if (locale === "en") {
+    if (perspective === "skeptic") {
+      const failShort = (model.failurePoint || "").split(/[.;]/)[0]?.trim();
+      const salesNote =
+        model.teamFitKey === "solo"
+          ? "Self-serve launch works without sales calls, but generic cold outreach burns out fast"
+          : "Requires B2B demos — high risk of stalling in committee approvals";
+
+      return `${company} scores ${prob}/100 with ~$${budget} budget (${days}). ${salesNote}; primary failure point: ${
+        failShort || "long customer onboarding"
+      }. Validate on 10 pilot clients before building heavy backend.`;
+    }
+
+    const scaleTag = (model.companyValuation || "$300M+").split("(")[0].trim();
+    const pricingLabel =
+      model.revenueTypeTag === "usage_based"
+        ? "scales smoothly via usage-based tiers"
+        : model.revenueTypeTag === "non_custodial_split"
+        ? "monetizes via recurring transaction fees"
+        : "runs on clean recurring B2B SaaS subscriptions";
+
+    return `Scale benchmark ${scaleTag}: at target pilot pricing of $${arpu}/mo the model ${pricingLabel}, and a ~$${budget} test budget lets you prove demand with early paid pilots without heavy upfront infra.`;
   }
 
   if (perspective === "skeptic") {
-    if (SKEPTIC_COUNTERARGS[model.id]) {
-      return SKEPTIC_COUNTERARGS[model.id];
-    }
+    const failShort = (model.failurePoint || "").split(/[.;]/)[0]?.trim();
+    const salesNote =
+      model.teamFitKey === "solo"
+        ? "Старт без созвонов, но холодный канал легко выгорает на общих шаблонах"
+        : "Нужны B2B-демо — есть риск увязнуть в согласованиях без предоплаты";
 
-    const arg1 =
-      model.scoreBreakdown.acquisitionEase <= 14
-        ? "1) Скрытый CAC в нише: ЛПР завалены холодным спамом, а платный тест может не отбиться за первые 60 дней удержания."
-        : "1) Риск высокого оттока после триала: клиенты решают разовую задачу за 2 недели и жмут отмену до 2-го биллинга.";
-
-    const arg2 =
-      model.requiresEnterpriseSales
-        ? "2) Длинные согласования с юристами/ИБ замораживают оборотку без гарантии предоплаты пилота."
-        : model.usesPaymentSplit
-        ? "2) Зависимость от правил KYC платёжного провайдера — малейший всплеск возвратов (chargebacks) грозит холдом выплат."
-        : "2) Крупный эталон легко скопирует узкую фичу бесплатным обновлением, если нет привязки к рабочему процессу клиента.";
-
-    return `${arg1} ${arg2}`;
+    return `У ${company} индекс ${prob}/100 и чек теста ~$${budget} (${days}). ${salesNote}; главный риск — ${
+      failShort ? failShort.charAt(0).toLowerCase() + failShort.slice(1) : "долгий онбординг клиента"
+    }. Проверяйте спрос на 10 пилотах до сложного бэкенда.`;
   }
 
-  // Инвестор: строго 1 короткий вывод про потенциал масштабирования и экономику без выдуманных процентов
-  const arpu = model.blueprint90d?.defaultArpuUsd || 149;
-  const scaleTag =
-    model.valuationOrderUsdM >= 2000 ? "многомиллиардный рынок ($2B+)" : "ёмкий рынок ($300M+)";
+  const scaleTag = (model.companyValuation || "$300M+").split("(")[0].trim();
   const pricingLabel =
     model.revenueTypeTag === "usage_based"
       ? "масштабируется через оплату за объём"
@@ -100,6 +108,9 @@ export default function KaiAssistantWidget({
   daysLabel,
   onOpenModel,
 }: Props) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [perspective, setPerspective] = useState<KaiPerspective>("skeptic");
@@ -109,15 +120,27 @@ export default function KaiAssistantWidget({
   const [inlineReplyByKey, setInlineReplyByKey] = useState<Record<string, string>>({});
 
   const targetModel = activeDrawerModel || focusedModel;
-  const targetCompany = targetModel?.exampleCompany || "модели";
+  const targetCompany = targetModel?.exampleCompany || (isEn ? "model" : "модели");
+
+  const defaultGreeting = isEn
+    ? "I'm Kai — here to keep you from burning 90 days on a pretty but dead-end idea. Pick a quick prompt or ask directly for a no-fluff breakdown."
+    : "Я Кай — присматриваю за тем, чтобы вы не закопали 90 дней в красивую, но мёртвую идею. Нажмите на быстрый запрос или спросите напрямую — разложу по фактам и цифрам.";
 
   const [messages, setMessages] = useState<KaiMsg[]>([
     {
       role: "assistant",
-      content:
-        "Я Кай — присматриваю за тем, чтобы вы не закопали 90 дней в красивую, но мёртвую идею. Нажмите на быстрый запрос или спросите напрямую — разложу по фактам и цифрам.",
+      content: defaultGreeting,
     },
   ]);
+
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].role === "assistant") {
+        return [{ role: "assistant", content: defaultGreeting }];
+      }
+      return prev;
+    });
+  }, [defaultGreeting]);
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -125,14 +148,14 @@ export default function KaiAssistantWidget({
     if (drawerOpen) listEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, drawerOpen, loading]);
 
-  const replyKey = targetModel ? `${targetModel.id}:${perspective}` : "";
+  const replyKey = targetModel ? `${locale}:${targetModel.id}:${perspective}` : "";
 
   const compactVerdict = useMemo(() => {
     if (replyKey && inlineReplyByKey[replyKey]) {
       return inlineReplyByKey[replyKey];
     }
-    return buildInstantDealVerdict(targetModel, perspective);
-  }, [targetModel, perspective, replyKey, inlineReplyByKey]);
+    return buildInstantDealVerdict(targetModel, perspective, locale);
+  }, [targetModel, perspective, replyKey, inlineReplyByKey, locale]);
 
   async function askKai(questionText: string, mode: "inline" | "drawer") {
     const clean = questionText.trim();
@@ -166,7 +189,7 @@ export default function KaiAssistantWidget({
       const rejSample = rejectedModels.slice(0, 5).map((r) => ({
         company: r.exampleCompany,
         codes: r.dynamicRejectCodes,
-        reason: r.primaryRejectReason || "Не прошла фильтр стратегии",
+        reason: r.primaryRejectReason || (isEn ? "Failed strategy filter" : "Не прошла фильтр стратегии"),
       }));
 
       const activeBrief = targetModel
@@ -185,24 +208,30 @@ export default function KaiAssistantWidget({
         : null;
 
       const isCasualGreeting =
-        /^(привет|хай|здравствуй|добр|как дела|чё как|че как|hi|hello|hey|кто ты|что умеешь)/i.test(clean) &&
-        clean.length < 40;
+        /^(привет|хай|здравствуй|добр|как дела|чё как|че как|hi|hello|hey|who are you|what can you do|кто ты|что умеешь)/i.test(
+          clean
+        ) && clean.length < 40;
       const outboundMessage =
         mode === "inline" && perspective === "skeptic" && !isCasualGreeting
-          ? `[Ракурс: Скептик — разбери слабые места и где сделка сломается] ${clean}`
+          ? isEn
+            ? `[Perspective: Skeptic — expose weak spots and where the deal could break] ${clean}`
+            : `[Ракурс: Скептик — разбери слабые места и где сделка сломается] ${clean}`
           : clean;
 
       const res = await fetch("/api/kai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          locale,
           message: outboundMessage,
           history: nextHistory.slice(-8).map((m) => ({ role: m.role, content: m.content })),
           snapshot: {
             totalModels,
             passedCount: passedModels.length,
             rejectedCount: rejectedModels.length,
-            strategyLabel: `${strategyLabel} · Фильтр: ${budgetLabel}, ${teamLabel}, ${daysLabel}`,
+            strategyLabel: isEn
+              ? `${strategyLabel} · Filter: ${budgetLabel}, ${teamLabel}, ${daysLabel}`
+              : `${strategyLabel} · Фильтр: ${budgetLabel}, ${teamLabel}, ${daysLabel}`,
             topModels: topSorted,
             rejectedSample: rejSample,
             activeModel: activeBrief,
@@ -212,7 +241,10 @@ export default function KaiAssistantWidget({
 
       const data = await res.json();
       const replyText =
-        data?.reply || "Связь на секунду моргнула. Повторите вопрос — разберу по фактам.";
+        data?.reply ||
+        (isEn
+          ? "Brief hiccup on the line. Repeat your question — I'll break it down by facts."
+          : "Связь на секунду моргнула. Повторите вопрос — разберу по фактам.");
 
       setMessages((prev) => [
         ...prev,
@@ -234,7 +266,9 @@ export default function KaiAssistantWidget({
         ...prev,
         {
           role: "assistant",
-          content: "Короткая пауза на линии. Повторите вопрос — отвечу по существу.",
+          content: isEn
+            ? "Connection blip. Ask again — I'll give you a crisp answer."
+            : "Короткая пауза на линии. Повторите вопрос — отвечу по существу.",
         },
       ]);
     } finally {
@@ -242,7 +276,6 @@ export default function KaiAssistantWidget({
     }
   }
 
-  // Listen to external "kai:ask" events (e.g. from Launch Kit Drawer)
   useEffect(() => {
     const handler = (ev: Event) => {
       const detail = (ev as CustomEvent<{ prompt?: string }>).detail;
@@ -257,19 +290,31 @@ export default function KaiAssistantWidget({
 
   const drawerQuickPrompts = useMemo(() => {
     const neighborName = neighborModel?.exampleCompany || "Gorgias";
+    if (isEn) {
+      return [
+        `What to launch tomorrow: ${targetCompany} or ${neighborName}?`,
+        `Audit ${targetCompany} — what is the #1 hidden risk?`,
+        "Why were Deel and TradingView rejected?",
+        "3-step script to first payment in 14 days",
+      ];
+    }
     return [
       `Что запускать завтра: ${targetCompany} или ${neighborName}?`,
       `Разбери ${targetCompany} — в чём главный риск?`,
       "Почему отсеяли Deel и TradingView?",
       "Скрипт 3 шагов до первой оплаты за 14 дней",
     ];
-  }, [targetCompany, neighborModel]);
+  }, [targetCompany, neighborModel, isEn]);
+
+  const badgeText = getAiVerdictBadge(locale);
 
   return (
     <>
-      {/* COLLAPSIBLE INLINE KAI BAR / EXPANDED PANEL */}
       {inlineMode && !expanded && (
-        <section className="kai-inline-bar" aria-label="Кай — AI-партнёр по сделке">
+        <section
+          className="kai-inline-bar"
+          aria-label={isEn ? "Kai — AI deal partner" : "Кай — AI-партнёр по сделке"}
+        >
           <div className="kai-inline-lead">
             <button
               type="button"
@@ -282,7 +327,7 @@ export default function KaiAssistantWidget({
                 <img src="/images/kai-avatar.jpg?v=3" alt="" className="kai-inline-avatar" />
                 <span className="kai-inline-dot" aria-hidden="true" />
               </span>
-              <span>Спросить Кая (AI)</span>
+              <span>{isEn ? "Ask Kai (AI)" : "Спросить Кая (AI)"}</span>
             </button>
 
             <div className="kai-inline-chips">
@@ -291,15 +336,18 @@ export default function KaiAssistantWidget({
                 className="kai-inline-chip"
                 disabled={loading || !targetModel}
                 onClick={() => {
-                  const other = neighborModel?.exampleCompany || "конкурентами";
+                  const other =
+                    neighborModel?.exampleCompany || (isEn ? "competitors" : "конкурентами");
                   setExpanded(true);
                   askKai(
-                    `Сравни ${targetCompany} vs ${other}: кого запускать завтра и почему?`,
+                    isEn
+                      ? `Compare ${targetCompany} vs ${other}: which one should we launch tomorrow and why?`
+                      : `Сравни ${targetCompany} vs ${other}: кого запускать завтра и почему?`,
                     "inline"
                   );
                 }}
               >
-                vs {neighborModel?.exampleCompany || "Сосед"}
+                vs {neighborModel?.exampleCompany || (isEn ? "Next" : "Сосед")}
               </button>
               <button
                 type="button"
@@ -308,12 +356,14 @@ export default function KaiAssistantWidget({
                 onClick={() => {
                   setExpanded(true);
                   askKai(
-                    `Главные скрытые риски ${targetCompany} на старте и как их обойти в первую неделю?`,
+                    isEn
+                      ? `Top hidden launch risks for ${targetCompany} and how to mitigate them in Week 1?`
+                      : `Главные скрытые риски ${targetCompany} на старте и как их обойти в первую неделю?`,
                     "inline"
                   );
                 }}
               >
-                Риски
+                {isEn ? "Risks" : "Риски"}
               </button>
               <button
                 type="button"
@@ -322,12 +372,14 @@ export default function KaiAssistantWidget({
                 onClick={() => {
                   setExpanded(true);
                   askKai(
-                    `Дай короткий скрипт первых 50 касаний для ${targetCompany}, чтобы взять оплату за 14 дней.`,
+                    isEn
+                      ? `Give me a concise 50-touch script for ${targetCompany} to land the 1st payment in 14 days.`
+                      : `Дай короткий скрипт первых 50 касаний для ${targetCompany}, чтобы взять оплату за 14 дней.`,
                     "inline"
                   );
                 }}
               >
-                Скрипт
+                {isEn ? "Script" : "Скрипт"}
               </button>
             </div>
           </div>
@@ -336,8 +388,8 @@ export default function KaiAssistantWidget({
             type="button"
             className="kai-inline-drawer-btn"
             onClick={() => setDrawerOpen(true)}
-            title="Развернуть полный чат с Каем"
-            aria-label="Развернуть полный чат с Каем"
+            title={isEn ? "Expand full chat with Kai" : "Развернуть полный чат с Каем"}
+            aria-label={isEn ? "Expand full chat with Kai" : "Развернуть полный чат с Каем"}
           >
             ⤢
           </button>
@@ -347,18 +399,20 @@ export default function KaiAssistantWidget({
       {inlineMode && expanded && (
         <section
           className="kai-obsidian-card kai-obsidian-expanded"
-          aria-label="Кай — AI-партнёр по сделке"
+          aria-label={isEn ? "Kai — AI deal partner" : "Кай — AI-партнёр по сделке"}
         >
           <div className="kai-obs-head">
             <div className="kai-obs-id">
               <div className="kai-obs-avatar-wrap">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/kai-avatar.jpg?v=3" alt="Кай" className="kai-obs-avatar" />
+                <img src="/images/kai-avatar.jpg?v=3" alt={isEn ? "Kai" : "Кай"} className="kai-obs-avatar" />
                 <span className="kai-obs-dot" aria-hidden="true" />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div className="kai-obs-name">Кай</div>
-                <div className="kai-obs-sub">AI-партнёр · {targetCompany}</div>
+                <div className="kai-obs-name">{isEn ? "Kai" : "Кай"}</div>
+                <div className="kai-obs-sub">
+                  {isEn ? `AI Partner · ${targetCompany}` : `AI-партнёр · ${targetCompany}`}
+                </div>
               </div>
             </div>
 
@@ -368,23 +422,23 @@ export default function KaiAssistantWidget({
                 className="kai-obs-collapse"
                 onClick={() => setExpanded(false)}
                 aria-expanded={true}
-                title="Свернуть панель Кая"
+                title={isEn ? "Collapse Kai panel" : "Свернуть панель Кая"}
               >
-                Свернуть
+                {isEn ? "Collapse" : "Свернуть"}
               </button>
               <button
                 type="button"
                 className="kai-obs-expand"
                 onClick={() => setDrawerOpen(true)}
-                title="Развернуть полный чат с Каем"
-                aria-label="Развернуть чат с Каем"
+                title={isEn ? "Expand full chat with Kai" : "Развернуть полный чат с Каем"}
+                aria-label={isEn ? "Expand full chat with Kai" : "Развернуть чат с Каем"}
               >
                 ⤢
               </button>
             </div>
           </div>
 
-          <div className="kai-obs-mode-bar" role="tablist" aria-label="Ракурс анализа Кая">
+          <div className="kai-obs-mode-bar" role="tablist" aria-label={isEn ? "Kai perspective" : "Ракурс анализа Кая"}>
             <button
               type="button"
               role="tab"
@@ -392,7 +446,7 @@ export default function KaiAssistantWidget({
               className={`kai-mode-btn ${perspective === "investor" ? "active" : ""}`}
               onClick={() => setPerspective("investor")}
             >
-              Инвестор
+              {isEn ? "Investor" : "Инвестор"}
             </button>
             <button
               type="button"
@@ -401,19 +455,29 @@ export default function KaiAssistantWidget({
               className={`kai-mode-btn skeptic ${perspective === "skeptic" ? "active" : ""}`}
               onClick={() => setPerspective("skeptic")}
             >
-              Скептик
+              {isEn ? "Skeptic" : "Скептик"}
             </button>
           </div>
 
           <div className={`kai-obs-body ${perspective === "skeptic" ? "is-skeptic" : ""}`}>
             <div className="kai-obs-kicker-row">
               <div className="kai-obs-kicker">
-                {perspective === "skeptic" ? "СТРЕСС-ТЕСТ · СКЕПТИК" : "ВЕРДИКТ · ИНВЕСТОР"}
+                {perspective === "skeptic"
+                  ? isEn
+                    ? "STRESS TEST · SKEPTIC"
+                    : "СТРЕСС-ТЕСТ · СКЕПТИК"
+                  : isEn
+                  ? "VERDICT · INVESTOR"
+                  : "ВЕРДИКТ · ИНВЕСТОР"}
               </div>
-              <span className="ai-disclaimer-badge dark">{AI_VERDICT_BADGE}</span>
+              <span className="ai-disclaimer-badge dark">{badgeText}</span>
             </div>
             <p className="kai-obs-verdict">
-              {loading && !drawerOpen ? "Кай печатает..." : compactVerdict}
+              {loading && !drawerOpen
+                ? isEn
+                  ? "Kai is typing..."
+                  : "Кай печатает..."
+                : compactVerdict}
             </p>
           </div>
 
@@ -423,14 +487,16 @@ export default function KaiAssistantWidget({
               className="kai-obs-chip"
               disabled={loading || !targetModel}
               onClick={() => {
-                const other = neighborModel?.exampleCompany || "конкурентами";
+                const other = neighborModel?.exampleCompany || (isEn ? "competitors" : "конкурентами");
                 askKai(
-                  `Сравни ${targetCompany} vs ${other}: кого запускать завтра и почему?`,
+                  isEn
+                    ? `Compare ${targetCompany} vs ${other}: which one should we launch tomorrow and why?`
+                    : `Сравни ${targetCompany} vs ${other}: кого запускать завтра и почему?`,
                   "inline"
                 );
               }}
             >
-              vs {neighborModel?.exampleCompany || "Сосед"}
+              vs {neighborModel?.exampleCompany || (isEn ? "Next" : "Сосед")}
             </button>
             <button
               type="button"
@@ -438,12 +504,14 @@ export default function KaiAssistantWidget({
               disabled={loading || !targetModel}
               onClick={() =>
                 askKai(
-                  `Главные скрытые риски ${targetCompany} на старте и как их обойти в первую неделю?`,
+                  isEn
+                    ? `Top hidden launch risks for ${targetCompany} and how to mitigate them in Week 1?`
+                    : `Главные скрытые риски ${targetCompany} на старте и как их обойти в первую неделю?`,
                   "inline"
                 )
               }
             >
-              Риски
+              {isEn ? "Risks" : "Риски"}
             </button>
             <button
               type="button"
@@ -451,12 +519,14 @@ export default function KaiAssistantWidget({
               disabled={loading || !targetModel}
               onClick={() =>
                 askKai(
-                  `Дай короткий скрипт первых 50 касаний для ${targetCompany}, чтобы взять оплату за 14 дней.`,
+                  isEn
+                    ? `Give me a concise 50-touch script for ${targetCompany} to land the 1st payment in 14 days.`
+                    : `Дай короткий скрипт первых 50 касаний для ${targetCompany}, чтобы взять оплату за 14 дней.`,
                   "inline"
                 )
               }
             >
-              Скрипт
+              {isEn ? "Script" : "Скрипт"}
             </button>
           </div>
 
@@ -472,14 +542,16 @@ export default function KaiAssistantWidget({
               className="kai-obs-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={`Спросить Кая о ${targetCompany}...`}
+              placeholder={
+                isEn ? `Ask Kai about ${targetCompany}...` : `Спросить Кая о ${targetCompany}...`
+              }
               disabled={loading}
             />
             <button
               type="submit"
               className="kai-obs-send"
               disabled={loading || !input.trim()}
-              aria-label="Отправить вопрос Каю"
+              aria-label={isEn ? "Send question to Kai" : "Отправить вопрос Каю"}
             >
               →
             </button>
@@ -487,26 +559,25 @@ export default function KaiAssistantWidget({
         </section>
       )}
 
-      {/* FULL SLIDE-OVER DRAWER FOR EXTENDED DIALOGUE */}
       {drawerOpen && (
         <div className="backdrop" onClick={() => setDrawerOpen(false)}>
           <aside
             className="drawer kai-drawer"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
-            aria-label="Кай — венчурный партнёр"
+            aria-label={isEn ? "Kai — Venture Partner" : "Кай — венчурный партнёр"}
           >
             <div className="kai-panel-head">
               <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/images/kai-avatar.jpg?v=3" alt="Кай" className="kai-head-avatar" />
+                <img src="/images/kai-avatar.jpg?v=3" alt={isEn ? "Kai" : "Кай"} className="kai-head-avatar" />
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 14.5, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7 }}>
-                    Кай <span className="kai-obs-dot static" />
-                    <span className="ai-disclaimer-badge">{AI_VERDICT_BADGE}</span>
+                    {isEn ? "Kai" : "Кай"} <span className="kai-obs-dot static" />
+                    <span className="ai-disclaimer-badge">{badgeText}</span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                    Венчурный партнёр · {targetCompany}
+                    {isEn ? `Venture Partner · ${targetCompany}` : `Венчурный партнёр · ${targetCompany}`}
                   </div>
                 </div>
               </div>
@@ -514,7 +585,7 @@ export default function KaiAssistantWidget({
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={() => setDrawerOpen(false)}
-                aria-label="Закрыть панель Кая"
+                aria-label={isEn ? "Close Kai chat" : "Закрыть панель Кая"}
               >
                 ✕
               </button>
@@ -549,7 +620,7 @@ export default function KaiAssistantWidget({
                             onOpenModel(m.openModelId!);
                           }}
                         >
-                          Открыть Launch Kit →
+                          {isEn ? "Open Launch Kit →" : "Открыть Launch Kit →"}
                         </button>
                       </div>
                     )}
@@ -559,7 +630,7 @@ export default function KaiAssistantWidget({
               {loading && (
                 <div className="kai-msg assistant">
                   <div className="kai-msg-bubble" style={{ color: "var(--ink-muted)" }}>
-                    Кай думает...
+                    {isEn ? "Kai is thinking..." : "Кай думает..."}
                   </div>
                 </div>
               )}
@@ -578,11 +649,15 @@ export default function KaiAssistantWidget({
                 className="kai-input"
                 value={drawerInput}
                 onChange={(e) => setDrawerInput(e.target.value)}
-                placeholder={`Спросите Кая по ${targetCompany} или рынку...`}
+                placeholder={
+                  isEn
+                    ? `Ask Kai about ${targetCompany} or the market...`
+                    : `Спросите Кая по ${targetCompany} или рынку...`
+                }
                 disabled={loading}
               />
               <button type="submit" className="btn btn-primary btn-sm" disabled={loading || !drawerInput.trim()}>
-                Спросить
+                {isEn ? "Ask" : "Спросить"}
               </button>
             </form>
           </aside>

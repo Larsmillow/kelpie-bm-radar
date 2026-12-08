@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Locale, normalizeLocale } from "@/lib/i18n-shared";
 
 export const runtime = "nodejs";
 export const maxDuration = 25;
@@ -37,7 +38,47 @@ interface RadarSnapshot {
   activeModel?: RadarModelBrief | null;
 }
 
-function buildKaiPrompt(snap?: RadarSnapshot): string {
+function buildKaiPrompt(snap: RadarSnapshot | undefined, locale: Locale): string {
+  if (locale === "en") {
+    const topLines = (snap?.topModels || [])
+      .slice(0, 6)
+      .map(
+        (m) =>
+          `#${m.rank ?? "-"} ${m.company}: ${m.name} | 90d index: ${m.prob90d}/100 (~${m.days}d), budget ~$${m.budgetUsd}, team: ${m.team}. Risk: ${m.failurePoint}${m.wedge ? ` | Wedge: ${m.wedge}` : ""}`
+      )
+      .join("\n");
+
+    const rejLines = (snap?.rejectedSample || [])
+      .slice(0, 5)
+      .map((r) => `${r.company} [${r.codes.join(", ")}]: ${r.reason}`)
+      .join("\n");
+
+    const activeLine = snap?.activeModel
+      ? `Currently viewing: ${snap.activeModel.company} (#${snap.activeModel.rank ?? "-"}, ${snap.activeModel.prob90d}/100, ~${snap.activeModel.days}d, budget ~$${snap.activeModel.budgetUsd}).`
+      : "Currently viewing the overall leaderboard.";
+
+    return `You are Kai, Senior Investment Partner & Deal Strategist at Venture Radar.
+Your personality: razor-sharp, polite, confident, witty, zero fluff, zero emojis or markdown asterisks.
+
+RESPONSE RULES:
+1. Write crisp, dense business English in 2–4 sentences (up to ~85 words). If asked for action steps, use max 3 short numbered lines.
+2. Rely ONLY on real numbers and companies from the snapshot below. NEVER fabricate stats, churn %, or fake benchmarks.
+3. When evaluating or comparing models, cite exact 90d index scores, days to 1st payment, budget in $, and the primary failure point.
+4. If helpful to open a specific model in the UI, append [OPEN:model_id] at the very end (e.g. [OPEN:bm-01-missed-call-sms-local]).
+5. If the user simply greets you or makes casual conversation ("hi", "hello", "how are you", "who are you"), respond warmly with light wit in 1–2 short sentences without dumping metrics, and casually offer to review ${snap?.activeModel?.company || "the current leader"}.
+
+LIVE RADAR SNAPSHOT:
+- Screened models: ${snap?.totalModels ?? 110}, passed 5 gates: ${snap?.passedCount ?? 39}, rejected: ${snap?.rejectedCount ?? 71}.
+- Current strategy: ${snap?.strategyLabel || "Solo founder (Self-Serve), US/EU"}.
+- ${activeLine}
+
+TOP MODELS:
+${topLines || "Typeform (83/100, ~30d, ~$700), Zapier (82/100, ~31d, ~$700), Podium (82/100, ~33d, ~$1100)."}
+
+REJECTED SAMPLES:
+${rejLines || "Deel [K3, K1]: custodial payroll transit. TradingView [K4]: trader charting. Robinhood [K1, K3, K4]: brokerage license."}`;
+  }
+
   const topLines = (snap?.topModels || [])
     .slice(0, 6)
     .map(
@@ -67,7 +108,7 @@ function buildKaiPrompt(snap?: RadarSnapshot): string {
 6. Если пользователь просто здоровается или пишет не по теме («привет», «как дела», «кто ты», «что умеешь») — ответь живо, по-человечески и с лёгкой иронией в 1–2 коротких предложения без вываливания цифр из базы; в конце ненавязчиво предложи разобрать текущую модель ${snap?.activeModel?.company || "из рейтинга"}.
 
 АКТУАЛЬНАЯ СВОДКА РАДАРА:
-- Всего проверено моделей: ${snap?.totalModels ?? 36}, прошли 5 критериев: ${snap?.passedCount ?? 22}, отсеяны: ${snap?.rejectedCount ?? 14}.
+- Всего проверено моделей: ${snap?.totalModels ?? 110}, прошли 5 критериев: ${snap?.passedCount ?? 39}, отсеяны: ${snap?.rejectedCount ?? 71}.
 - Текущая стратегия: ${snap?.strategyLabel || "1 специалист (Self-Serve), США/ЕС"}.
 - ${activeLine}
 
@@ -93,9 +134,13 @@ function cleanReply(raw: string): { reply: string; openModelId: string | null } 
 export async function POST(req: NextRequestLike) {
   try {
     const body = await req.json().catch(() => null);
+    const locale = normalizeLocale(body?.locale);
     const message = String(body?.message || "").trim();
     if (!message) {
-      return NextResponse.json({ error: "Пустой запрос" }, { status: 400 });
+      return NextResponse.json(
+        { error: locale === "en" ? "Empty query" : "Пустой запрос" },
+        { status: 400 }
+      );
     }
 
     const history: ChatTurn[] = Array.isArray(body?.history)
@@ -110,9 +155,9 @@ export async function POST(req: NextRequestLike) {
           )
       : [];
 
-    const systemPrompt = buildKaiPrompt(body?.snapshot);
+    const systemPrompt = buildKaiPrompt(body?.snapshot, locale);
 
-    // 1. Groq primary (fast ~1s globally, openai/gpt-oss-120b with enough token budget for reasoning + answer)
+    // 1. Groq primary
     const groqKey = (process.env.GROQ_API_KEY || "").trim();
     if (groqKey) {
       try {
@@ -191,17 +236,23 @@ export async function POST(req: NextRequestLike) {
     const snapActive = (body?.snapshot as RadarSnapshot | undefined)?.activeModel;
     const snapFirst = (body?.snapshot as RadarSnapshot | undefined)?.topModels?.[0];
     const fallbackTarget = snapActive || snapFirst;
-    const fallbackReply = fallbackTarget
-      ? `Если коротко и без воды: прямо сейчас в фокусе ${fallbackTarget.company} (индекс ${fallbackTarget.prob90d}/100, ~${fallbackTarget.days} дн., бюджет ~$${fallbackTarget.budgetUsd}). Проверьте узкий клин (${fallbackTarget.wedge || "быстрый MVP одной ключевой боли"}) и ключевой риск на тесте: ${fallbackTarget.failurePoint}`
-      : "Если коротко и без воды: откройте лидера рейтинга Podium (индекс 82/100, ~27–39 дн., бюджет ~$1100) и проверяйте спрос узким клином в одной локальной нише с учётом сроков A2P 10DLC.";
+
+    const fallbackReply =
+      locale === "en"
+        ? fallbackTarget
+          ? `Bottom line: right now the focus is ${fallbackTarget.company} (index ${fallbackTarget.prob90d}/100, ~${fallbackTarget.days}d, budget ~$${fallbackTarget.budgetUsd}). Test a lean wedge (${fallbackTarget.wedge || "one high-pain self-serve workflow"}) and watch the core failure point: ${fallbackTarget.failurePoint}`
+          : "Bottom line: inspect #1 Typeform (index 83/100, ~30d, budget ~$700) and validate demand with a focused niche wedge before expanding scope."
+        : fallbackTarget
+        ? `Если коротко и без воды: прямо сейчас в фокусе ${fallbackTarget.company} (индекс ${fallbackTarget.prob90d}/100, ~${fallbackTarget.days} дн., бюджет ~$${fallbackTarget.budgetUsd}). Проверьте узкий клин (${fallbackTarget.wedge || "быстрый MVP одной ключевой боли"}) и ключевой риск на тесте: ${fallbackTarget.failurePoint}`
+        : "Если коротко и без воды: откройте лидера рейтинга Typeform (индекс 83/100, ~24–36 дн., бюджет ~$700) и проверяйте спрос узким клином.";
 
     return NextResponse.json({
       reply: fallbackReply,
-      openModelId: fallbackTarget?.id || "bm-01-missed-call-sms-local",
+      openModelId: fallbackTarget?.id || "bm-24-interactive-lead-quiz-typeform",
     });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка ответа Кая" },
+      { error: err instanceof Error ? err.message : "Kai response error" },
       { status: 500 }
     );
   }

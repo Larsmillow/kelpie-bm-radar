@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { normalizeLocale } from "@/lib/i18n-shared";
 import { scanSingleQuery } from "@/lib/liveEngine";
 import { checkAdminTokenIfConfigured, consumeRateLimit, getRequestClientIp } from "@/lib/rate-limit";
 import { recordDiscoveryRun, saveStoredModels } from "@/lib/serverStore";
@@ -21,15 +22,21 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+    const locale = normalizeLocale(body?.locale);
     const query = String(body?.query || "").trim();
     if (!query || query.length < 2) {
       return NextResponse.json(
-        { error: "Введите URL сайта, название компании или описание ниши (минимум 2 символа)." },
+        {
+          error:
+            locale === "en"
+              ? "Enter a website URL, company name, or business model pitch (at least 2 chars)."
+              : "Введите URL сайта, название компании или описание ниши (минимум 2 символа).",
+        },
         { status: 400 }
       );
     }
 
-    const result = await scanSingleQuery(query);
+    const result = await scanSingleQuery(query, undefined, undefined, locale);
     await saveStoredModels([result.card]);
     const funnelStats = await recordDiscoveryRun({
       rawScannedDelta: 1,

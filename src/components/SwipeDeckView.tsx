@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "@/lib/i18n";
 import { EvaluatedModel } from "@/lib/scoring";
 import { formatValuationShort, localizeSector } from "@/lib/formatters";
 import CompanyLogo from "./CompanyLogo";
@@ -25,6 +26,9 @@ export default function SwipeDeckView({
   onGoToCompare,
   onOpenPlan,
 }: Props) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const [dragX, setDragX] = useState(0);
   const [animDir, setAnimDir] = useState<"left" | "right" | null>(null);
@@ -83,11 +87,15 @@ export default function SwipeDeckView({
       {/* TOP FINALISTS DOCK */}
       <div className="deck-dock">
         <div className="deck-dock-left">
-          <span className="kpi-lbl">Финалисты отбора ({finalists.length}/4)</span>
+          <span className="kpi-lbl">
+            {isEn ? `Finalists (${finalists.length}/4)` : `Финалисты отбора (${finalists.length}/4)`}
+          </span>
           <div className="deck-dock-pills">
             {finalists.length === 0 ? (
               <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                Свайпните вправо или нажмите «В финал», чтобы собрать шорт-лист
+                {isEn
+                  ? "Swipe right or click \"Keep\" to build your shortlist"
+                  : "Свайпните вправо или нажмите «В финал», чтобы собрать шорт-лист"}
               </span>
             ) : (
               finalists.map((f) => (
@@ -103,7 +111,7 @@ export default function SwipeDeckView({
                     type="button"
                     className="deck-finalist-rm"
                     onClick={() => onRemoveFinalist(f.id)}
-                    aria-label={`Убрать ${f.exampleCompany}`}
+                    aria-label={isEn ? `Remove ${f.exampleCompany}` : `Убрать ${f.exampleCompany}`}
                   >
                     ✕
                   </button>
@@ -115,7 +123,7 @@ export default function SwipeDeckView({
 
         {finalists.length >= 2 && (
           <button type="button" className="btn btn-primary" onClick={onGoToCompare}>
-            Сравнить и выбрать 1 финалиста →
+            {isEn ? "Compare & Pick 1 Finalist →" : "Сравнить и выбрать 1 финалиста →"}
           </button>
         )}
       </div>
@@ -163,10 +171,12 @@ export default function SwipeDeckView({
                 />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span className="rank-pill top1">№ {current.rankFromTop}</span>
+                    <span className="rank-pill top1">
+                      {isEn ? `#${current.rankFromTop}` : `№ ${current.rankFromTop}`}
+                    </span>
                     <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                      {localizeSector(current.sector)} ·{" "}
-                      <span className="mono">{formatValuationShort(current.companyValuation)}</span>
+                      {localizeSector(current.sector, locale)} ·{" "}
+                      <span className="mono">{formatValuationShort(current.companyValuation, locale)}</span>
                     </span>
                   </div>
                   <h3 className="deck-card-title">{current.exampleCompany}</h3>
@@ -174,7 +184,7 @@ export default function SwipeDeckView({
               </div>
 
               <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)", flexShrink: 0 }}>
-                Осталось {queue.length}
+                {isEn ? `${queue.length} left` : `Осталось ${queue.length}`}
               </span>
             </div>
 
@@ -182,22 +192,22 @@ export default function SwipeDeckView({
 
             <div className="deck-metrics-3">
               <div className="deck-metric-box">
-                <span className="deck-m-lbl">Индекс 90 дн.</span>
+                <span className="deck-m-lbl">{isEn ? "90d Index" : "Индекс 90 дн."}</span>
                 <span className="deck-m-val mono">{current.adjustedProbability90d}</span>
               </div>
               <div className="deck-metric-box">
-                <span className="deck-m-lbl">Бюджет теста</span>
+                <span className="deck-m-lbl">{isEn ? "Test Budget" : "Бюджет теста"}</span>
                 <span className="deck-m-val mono">~${current.minBudgetUsd}</span>
               </div>
               <div className="deck-metric-box">
-                <span className="deck-m-lbl">1-я оплата</span>
+                <span className="deck-m-lbl">{isEn ? "1st Payment" : "1-я оплата"}</span>
                 <span className="deck-m-val mono">{current.estimatedDaysRange}</span>
               </div>
             </div>
 
             {current.blueprint90d?.wedgeAgainstGiant && (
               <div className="deck-wedge">
-                <span className="kpi-lbl">Клин для входа:</span>{" "}
+                <span className="kpi-lbl">{isEn ? "Entry Wedge:" : "Клин для входа:"}</span>{" "}
                 <span>{current.blueprint90d.wedgeAgainstGiant}</span>
               </div>
             )}
@@ -213,38 +223,47 @@ export default function SwipeDeckView({
                 className="btn deck-btn-skip"
                 onClick={() => triggerDecision("left")}
               >
-                <IconX size={14} /> Пропустить (←)
+                <IconX size={14} /> {isEn ? "Skip (←)" : "Пропустить (←)"}
               </button>
               <button
                 type="button"
                 className="btn btn-ghost"
                 onClick={() => onOpenPlan(current.id)}
               >
-                План на 90 дней
+                {isEn ? "90-Day Plan" : "План на 90 дней"}
               </button>
               <button
                 type="button"
                 className="btn btn-primary deck-btn-keep"
                 onClick={() => triggerDecision("right")}
               >
-                <IconCheck size={14} /> В финал (→)
+                <IconCheck size={14} /> {isEn ? "Keep (→)" : "В финал (→)"}
               </button>
             </div>
           </div>
         </div>
       ) : (
         <div className="deck-empty-card">
-          <h3>Колода по текущему фильтру пройдена</h3>
+          <h3>
+            {isEn
+              ? "All models in the current filter reviewed"
+              : "Колода по текущему фильтру пройдена"}
+          </h3>
           <p style={{ fontSize: 13.5, color: "var(--ink-secondary)", marginTop: 6, marginBottom: 16 }}>
-            Отобрано финалистов: <strong className="mono">{finalists.length}</strong>.{" "}
+            {isEn ? "Finalists selected: " : "Отобрано финалистов: "}
+            <strong className="mono">{finalists.length}</strong>.{" "}
             {finalists.length >= 2
-              ? "Можно сравнить их бок о бок и выбрать одну цель на запуск."
+              ? isEn
+                ? "Compare them side by side and pick one target to launch."
+                : "Можно сравнить их бок о бок и выбрать одну цель на запуск."
+              : isEn
+              ? "Restore skipped cards or relax constraints above."
               : "Сбросьте пропущенные или ослабьте ограничения в пульте выше."}
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
             {finalists.length >= 2 && (
               <button type="button" className="btn btn-primary" onClick={onGoToCompare}>
-                Сравнить и выбрать 1 финалиста →
+                {isEn ? "Compare & Pick 1 Finalist →" : "Сравнить и выбрать 1 финалиста →"}
               </button>
             )}
             {skippedIds.length > 0 && (
@@ -253,7 +272,9 @@ export default function SwipeDeckView({
                 className="btn"
                 onClick={() => setSkippedIds([])}
               >
-                Вернуть пропущенные ({skippedIds.length})
+                {isEn
+                  ? `Restore skipped (${skippedIds.length})`
+                  : `Вернуть пропущенные (${skippedIds.length})`}
               </button>
             )}
           </div>

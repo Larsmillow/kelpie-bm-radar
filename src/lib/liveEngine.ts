@@ -1,4 +1,5 @@
-import { K5_UNVERIFIED_NOTE } from "@/lib/formatters";
+import { getK5UnverifiedNote } from "@/lib/formatters";
+import { canonicalRejectCode, Locale, localizeRejectCode } from "@/lib/i18n-shared";
 import { BusinessModelCard, RevenueTypeTag } from "@/types/radar";
 
 interface YcCompany {
@@ -280,7 +281,9 @@ function evaluatePublicScaleEvidence(params: {
   ycMatch?: YcCompany;
   siteInfo: SiteTelemetry | null;
   stories?: HnStory[];
+  locale?: Locale;
 }): ScaleVerificationResult {
+  const isEn = params.locale === "en";
   const sources: Array<{ label: string; text: string }> = [];
   if (params.wiki.found && params.wiki.extract) {
     sources.push({ label: `Wikipedia (${params.wiki.title})`, text: params.wiki.extract });
@@ -294,7 +297,10 @@ function evaluatePublicScaleEvidence(params: {
   if (params.siteInfo?.reachable) {
     const sText = `${params.siteInfo.title} ${params.siteInfo.description} ${params.siteInfo.textSnippet}`.trim();
     if (sText) {
-      sources.push({ label: `Сайт ${params.siteInfo.domain}`, text: sText });
+      sources.push({
+        label: isEn ? `Website ${params.siteInfo.domain}` : `Сайт ${params.siteInfo.domain}`,
+        text: sText,
+      });
     }
   }
   if (params.stories?.length) {
@@ -318,7 +324,9 @@ function evaluatePublicScaleEvidence(params: {
         const orderM = Math.round(num * 1000);
         if (orderM > bestOrderM) {
           bestOrderM = orderM;
-          bestLabel = `$${num} млрд (по данным ${src.label})`;
+          bestLabel = isEn
+            ? `$${num}B (via ${src.label})`
+            : `$${num} млрд (по данным ${src.label})`;
           matchedSourceLabel = src.label;
           const idx = Math.max(0, m.index - 45);
           matchedSnippet = src.text.slice(idx, idx + 150).trim();
@@ -333,7 +341,9 @@ function evaluatePublicScaleEvidence(params: {
         const orderM = Math.round(num);
         if (orderM > bestOrderM) {
           bestOrderM = orderM;
-          bestLabel = `$${Math.round(num)} млн (по данным ${src.label})`;
+          bestLabel = isEn
+            ? `$${Math.round(num)}M (via ${src.label})`
+            : `$${Math.round(num)} млн (по данным ${src.label})`;
           matchedSourceLabel = src.label;
           const idx = Math.max(0, m.index - 45);
           matchedSnippet = src.text.slice(idx, idx + 150).trim();
@@ -354,7 +364,7 @@ function evaluatePublicScaleEvidence(params: {
 
   return {
     confirmed300m: false,
-    evidenceSummary: K5_UNVERIFIED_NOTE,
+    evidenceSummary: getK5UnverifiedNote(params.locale || "ru"),
     extractedValuationLabel: null,
     extractedOrderUsdM: null,
     matchedSourceLabel: null,
@@ -486,7 +496,7 @@ async function probeWebsite(targetUrl: string): Promise<SiteTelemetry> {
   }
 }
 
-const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инвестиционный аналитик венчурного холдинга.
+const SYSTEM_PROMPT_RU = `Ты — ведущий продуктовый и инвестиционный аналитик венчурного холдинга.
 Твоя задача — оценить бизнес-модель (компанию, URL или нишу) по 5 жёстким критериям собственника и оценить сравнительный индекс запуска за 90 дней.
 
 ЖЁСТКИЕ ПРАВИЛА СТИЛЯ И ДОСТОВЕРНОСТИ:
@@ -497,7 +507,7 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
   * КРИТИЧНО ПРО ОЦЕНКУ КОМПАНИИ И К5 ($300M+): ЗАПРЕЩЕНО выдумывать собственные $300M+ или ARR для проверяемой компании! Опирайся ТОЛЬКО на факты из "scaleVerification" / "wikipediaExtract" / "ycRegistryMatch" / "liveSiteTelemetry". Используй 3 чётких состояния К5:
     1) Если scaleVerification.confirmed300m === true: оставь "analogReference": null, пиши статус «Подтверждён ($300M+)» с реальной цифрой и годом из источников, confidence >= 84.
     2) Если scaleVerification.confirmed300m === false, но кандидат (например из YC или Show HN) на ранней стадии воспроизводит бизнес-модель конкретного известного мирового эталона масштаба $300M+ (например, ServiceTitan, Podium, Gorgias, GitHub, Datadog, Figma, Linear и т.п.) — обязательно заполни объект "analogReference": { "companyName": "Реальный эталон $300M+", "valuationWithYear": "$... (год/раунд/ARR/M&A)" }, ставь для c5_proven_300m confidence 74–78 и явно пиши в примечании К5: «Подтверждён по аналогу (<Имя эталона>, <Оценка>)».
-    3) Если ни собственные цифры $300M+, ни очевидный глобальный эталон $300M+ не подтверждаются — оставь "analogReference": null, ставь c5_proven_300m.confidence <= 62 (низкая уверенность) и пиши: "${K5_UNVERIFIED_NOTE}".
+    3) Если ни собственные цифры $300M+, ни очевидный глобальный эталон $300M+ не подтверждаются — оставь "analogReference": null, ставь c5_proven_300m.confidence <= 62 (низкая уверенность) и пиши: "${getK5UnverifiedNote("ru")}".
 - Если бизнес работает только в СНГ (РФ, Казахстан, Беларусь, Узбекистан и др.) — ставь geoExcluded = true и passedAll = false.
 - Особое внимание скрытым ловушкам:
   * К1 (Законно, 100% онлайн, без своей лицензии до первого клиента): отсекай телемедицину с рецептами, банкинг, брокеров, гемблинг, а также модели, требующие физического производства/монтажа IoT-датчиков или офлайн-точек.
@@ -558,7 +568,70 @@ const SYSTEM_PROMPT = `Ты — ведущий продуктовый и инв�
   }
 }`;
 
-async function callLlmJson(userContext: string): Promise<Record<string, unknown> | null> {
+const SYSTEM_PROMPT_EN = `You are a Principal Product & Venture Strategist.
+Evaluate a business model (company, URL, or niche) against the owner's 5 strict gatekeeping criteria and compute a comparative 90-day launch readiness breakdown.
+
+STRICT STYLE & TRUTH RULES:
+- ZERO EMOJIS in any field.
+- Write concise, factual, US/Stripe-grade business English with ZERO Cyrillic letters and zero AI buzzwords ("innovative", "revolutionary", "seamless").
+- CRITICAL ABOUT "exampleCompany" AND "analogReference":
+  * "exampleCompany" MUST ALWAYS match the exact candidate product name from "userQuery" / "ycRegistryMatch" / "hackerNewsSeed". NEVER overwrite it with a giant competitor name.
+  * K5 ($300M+ SCALE) TRUTH: NEVER invent valuations or ARR. Rely strictly on "scaleVerification" / "wikipediaExtract" / "ycRegistryMatch" / "liveSiteTelemetry":
+    1) If scaleVerification.confirmed300m === true: set "analogReference": null, mark "Verified ($300M+)" with real number & year, confidence >= 84.
+    2) If confirmed300m === false, but the early-stage candidate mirrors a known $300M+ global category leader (e.g., ServiceTitan, Podium, Gorgias, GitHub, Datadog, Linear), set "analogReference": { "companyName": "...", "valuationWithYear": "$... (year/round/ARR)" }, confidence 74–78, and note "Verified via analog (<Name>, <Valuation>)".
+    3) Otherwise: set "analogReference": null, confidence <= 62, and state "${getK5UnverifiedNote("en")}".
+- If the business operates primarily in CIS (Russia, Kazakhstan, Belarus, Uzbekistan, etc.), set geoExcluded = true and passedAll = false.
+- Enforce K1 (100% legal online without license), K2 (recurring billing), K3 (no custody/credit/insurance), K4 (no trading/gambling/govtech), K5 ($300M+ proven scale).
+
+Return STRICTLY valid JSON matching the exact schema below (all fields in English):
+{
+  "name": "Crisp 1-line English model title",
+  "sector": "Short 2-3 word English category (e.g. Local Services SaaS, ATS & Recruiting)",
+  "exampleCompany": "Exact candidate company name",
+  "companyUrl": "https://...",
+  "companyValuation": "Verified valuation/ARR with year or K5 manual-check note",
+  "valuationOrderUsdM": 300,
+  "analogReference": { "companyName": "Global $300M+ benchmark or empty", "valuationWithYear": "$... (year)" },
+  "howItMakesMoney": "2 crisp sentences explaining monetization mechanics",
+  "revenueFormat": "Pricing model and typical USD price range",
+  "revenueTypeTag": "b2b_saas | usage_based | non_custodial_split | one_off | financial_risk",
+  "requiresEnterpriseSales": false,
+  "usesPaymentSplit": false,
+  "highUsCompliance": false,
+  "targetCustomer": "Exact decision-maker buyer & company size",
+  "market": "Target geography & segment (outside CIS)",
+  "regionTag": "US / Global | EU / UK | Global SMB | APAC / AU | CIS (Excluded)",
+  "failurePoint": "Concrete failure point on a 90-day test and how to mitigate it",
+  "falsificationTrigger": "1 concrete condition that would overturn the verdict",
+  "sourceTitle": "Source title",
+  "sourceUrl": "https://... (real URL from context)",
+  "sourceDate": "YYYY-MM-DD",
+  "geoExcluded": false,
+  "criteria": {
+    "c1_legal_online": { "passed": true, "confidence": 88, "note": "Specific rationale in English" },
+    "c2_recurring": { "passed": true, "confidence": 90, "note": "Specific rationale in English" },
+    "c3_no_custody_credit_ins": { "passed": true, "confidence": 89, "note": "Specific rationale in English" },
+    "c4_no_trading_gov": { "passed": true, "confidence": 92, "note": "Specific rationale in English" },
+    "c5_proven_300m": { "passed": true, "confidence": 85, "note": "Specific rationale with numbers/year or manual check note" }
+  },
+  "primaryRejectReason": "Clear English rejection reason if any criterion fails, else empty string",
+  "edgeCaseNote": "Brief edge-case note if applicable, else empty string",
+  "scoreBreakdown": { "mvpSpeed": 20, "timeToFirstDollar": 20, "acquisitionEase": 15, "lowComplianceFriction": 13, "entryWindow": 10 },
+  "whyThisRank": "Concise explanation of 90-day launch index and payment window",
+  "blueprint90d": {
+    "wedgeAgainstGiant": "Narrow wedge to win early customers from incumbents",
+    "weeks1_3_mvp": "Exact lean MVP scope for weeks 1–3",
+    "weeks4_6_traction": "Concrete channel for first 50 targeted leads",
+    "weeks7_12_monetization": "Mechanics to land first card/invoice payment",
+    "defaultArpuUsd": 149,
+    "defaultLeadsPerMonth": 180,
+    "defaultTrialRatePct": 12,
+    "defaultPaidConvPct": 28
+  }
+}`;
+
+async function callLlmJson(userContext: string, locale: Locale = "ru"): Promise<Record<string, unknown> | null> {
+  const sysPrompt = locale === "en" ? SYSTEM_PROMPT_EN : SYSTEM_PROMPT_RU;
   const groqKey = process.env.GROQ_API_KEY;
   if (groqKey) {
     try {
@@ -574,7 +647,7 @@ async function callLlmJson(userContext: string): Promise<Record<string, unknown>
           temperature: 0.2,
           response_format: { type: "json_object" },
           messages: [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: sysPrompt },
             { role: "user", content: userContext },
           ],
         }),
@@ -599,7 +672,7 @@ async function callLlmJson(userContext: string): Promise<Record<string, unknown>
           signal: AbortSignal.timeout(16000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            systemInstruction: { parts: [{ text: sysPrompt }] },
             contents: [{ role: "user", parts: [{ text: userContext }] }],
             generationConfig: {
               temperature: 0.2,
@@ -641,8 +714,12 @@ function sanitizeCard(
     sourceVerifiedHttp?: boolean;
     hasPublicExistence?: boolean;
     pinnedCompanyName?: string;
+    locale?: Locale;
   }
 ): BusinessModelCard {
+  const locale: Locale = meta?.locale || "ru";
+  const isEn = locale === "en";
+  const k5Unverified = getK5UnverifiedNote(locale);
   const cObj = (raw.criteria || {}) as Record<string, Record<string, unknown>>;
   const mkCrit = (k: string, defNote: string) => ({
     passed: Boolean(cObj[k]?.passed ?? true),
@@ -673,40 +750,54 @@ function sanitizeCard(
       analogVal
     );
 
-  const k5Crit = mkCrit("c5_proven_300m", K5_UNVERIFIED_NOTE);
-  // Strict 3-state K5 verification: Direct $300M+ / Verified Analog / Manual Review Required
+  const k5Crit = mkCrit("c5_proven_300m", k5Unverified);
   if (scaleCheck.confirmed300m) {
     k5Crit.passed = true;
     k5Crit.confidence = Math.max(84, k5Crit.confidence);
-    if (!/^подтверждён\s*\(\$300m\+\)/i.test(k5Crit.note)) {
+    if (isEn) {
+      if (!/^verified\s*\(\$300m\+\)/i.test(k5Crit.note)) {
+        k5Crit.note = `Verified ($300M+): ${k5Crit.note}`;
+      }
+    } else if (!/^подтверждён\s*\(\$300m\+\)/i.test(k5Crit.note)) {
       k5Crit.note = `Подтверждён ($300M+): ${k5Crit.note}`;
     }
   } else if (isValidAnalog) {
     k5Crit.passed = true;
     k5Crit.confidence = Math.min(80, Math.max(72, k5Crit.confidence));
-    k5Crit.note = `Подтверждён по аналогу (${analogName}, ${analogVal}): сама компания на ранней стадии, бизнес-модель подтверждена эталоном $300M+.`;
+    k5Crit.note = isEn
+      ? `Verified via analog (${analogName}, ${analogVal}): early-stage company mirroring a $300M+ benchmark.`
+      : `Подтверждён по аналогу (${analogName}, ${analogVal}): сама компания на ранней стадии, бизнес-модель подтверждена эталоном $300M+.`;
   } else {
     k5Crit.passed = false;
     k5Crit.confidence = hasPublicExistence ? Math.min(k5Crit.confidence, 62) : 54;
-    k5Crit.note = K5_UNVERIFIED_NOTE;
+    k5Crit.note = k5Unverified;
   }
 
-  const criteria = {
-    c1_legal_online: mkCrit("c1_legal_online", "Проверено по профилю продукта и сайта."),
-    c2_recurring: mkCrit("c2_recurring", "Проверена модель регулярной монетизации."),
-    c3_no_custody_credit_ins: mkCrit("c3_no_custody_credit_ins", "Проверено отсутствие балансового риска и эскроу."),
-    c4_no_trading_gov: mkCrit("c4_no_trading_gov", "Проверен сектор клиентов."),
-    c5_proven_300m: k5Crit,
-  };
+  const criteria = isEn
+    ? {
+        c1_legal_online: mkCrit("c1_legal_online", "Verified via product profile and live website."),
+        c2_recurring: mkCrit("c2_recurring", "Verified recurring billing mechanics."),
+        c3_no_custody_credit_ins: mkCrit("c3_no_custody_credit_ins", "Verified zero balance-sheet custody or credit risk."),
+        c4_no_trading_gov: mkCrit("c4_no_trading_gov", "Verified commercial B2B customer scope."),
+        c5_proven_300m: k5Crit,
+      }
+    : {
+        c1_legal_online: mkCrit("c1_legal_online", "Проверено по профилю продукта и сайта."),
+        c2_recurring: mkCrit("c2_recurring", "Проверена модель регулярной монетизации."),
+        c3_no_custody_credit_ins: mkCrit("c3_no_custody_credit_ins", "Проверено отсутствие балансового риска и эскроу."),
+        c4_no_trading_gov: mkCrit("c4_no_trading_gov", "Проверен сектор клиентов."),
+        c5_proven_300m: k5Crit,
+      };
 
   const geoExcluded = Boolean(raw.geoExcluded);
-  const rejectedCodes: string[] = [];
-  if (geoExcluded) rejectedCodes.push("ГЕО");
-  if (!criteria.c1_legal_online.passed) rejectedCodes.push("К1");
-  if (!criteria.c2_recurring.passed) rejectedCodes.push("К2");
-  if (!criteria.c3_no_custody_credit_ins.passed) rejectedCodes.push("К3");
-  if (!criteria.c4_no_trading_gov.passed) rejectedCodes.push("К4");
-  if (!criteria.c5_proven_300m.passed) rejectedCodes.push("К5");
+  const rawRejects: string[] = [];
+  if (geoExcluded) rawRejects.push("ГЕО");
+  if (!criteria.c1_legal_online.passed) rawRejects.push("К1");
+  if (!criteria.c2_recurring.passed) rawRejects.push("К2");
+  if (!criteria.c3_no_custody_credit_ins.passed) rawRejects.push("К3");
+  if (!criteria.c4_no_trading_gov.passed) rawRejects.push("К4");
+  if (!criteria.c5_proven_300m.passed) rawRejects.push("К5");
+  const rejectedCodes = rawRejects.map((c) => localizeRejectCode(canonicalRejectCode(c), locale));
 
   const passedAll = rejectedCodes.length === 0;
 
@@ -748,9 +839,19 @@ function sanitizeCard(
   const bpRaw = (raw.blueprint90d || {}) as Record<string, unknown>;
 
   const finalCompanyValuation = scaleCheck.confirmed300m
-    ? String(raw.companyValuation || scaleCheck.extractedValuationLabel || "$300M+ (подтверждено открытыми источниками)")
+    ? String(
+        raw.companyValuation ||
+          scaleCheck.extractedValuationLabel ||
+          (isEn
+            ? "$300M+ (verified via public sources)"
+            : "$300M+ (подтверждено открытыми источниками)")
+      )
     : isValidAnalog
-    ? `Ранняя стадия · аналог К5: ${analogName} (${analogVal})`
+    ? isEn
+      ? `Early stage · K5 analog: ${analogName} (${analogVal})`
+      : `Ранняя стадия · аналог К5: ${analogName} (${analogVal})`
+    : isEn
+    ? "Manual K5 Check Required (valuation/ARR unverified)"
     : "Требуется ручная проверка К5 (оценка/ARR не подтверждены)";
 
   const finalOrderUsdM = scaleCheck.confirmed300m
@@ -761,7 +862,7 @@ function sanitizeCard(
 
   return {
     id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    name: String(raw.name || "Облачная B2B SaaS-модель"),
+    name: String(raw.name || (isEn ? "Cloud B2B SaaS Model" : "Облачная B2B SaaS-модель")),
     sector: String(raw.sector || "B2B Software"),
     exampleCompany: resolvedCompanyName || domain,
     companyUrl: compUrl,
@@ -769,24 +870,33 @@ function sanitizeCard(
     companyValuation: finalCompanyValuation,
     valuationOrderUsdM: finalOrderUsdM,
     howItMakesMoney: String(
-      raw.howItMakesMoney || "Регулярная подписка с бизнес-клиентов за облачную автоматизацию."
+      raw.howItMakesMoney ||
+        (isEn
+          ? "Recurring B2B SaaS subscription for cloud workflow automation."
+          : "Регулярная подписка с бизнес-клиентов за облачную автоматизацию.")
     ),
-    revenueFormat: String(raw.revenueFormat || "B2B SaaS подписка"),
+    revenueFormat: String(raw.revenueFormat || (isEn ? "B2B SaaS subscription" : "B2B SaaS подписка")),
     revenueTypeTag: revTag,
     requiresEnterpriseSales: Boolean(raw.requiresEnterpriseSales),
     usesPaymentSplit: Boolean(raw.usesPaymentSplit),
     highUsCompliance: Boolean(raw.highUsCompliance),
-    targetCustomer: String(raw.targetCustomer || "Малый и средний бизнес (SMB)"),
-    market: String(raw.market || "США / ЕС (глобальный рынок вне СНГ)"),
+    targetCustomer: String(raw.targetCustomer || (isEn ? "Small and Midsize Businesses (SMB)" : "Малый и средний бизнес (SMB)")),
+    market: String(raw.market || (isEn ? "US / EU (Global outside CIS)" : "США / ЕС (глобальный рынок вне СНГ)")),
     regionTag: geoExcluded ? "CIS (Excluded)" : "US / Global",
     failurePoint: String(
       raw.failurePoint ||
-        "Длинный онбординг при попытке охватить весь функционал лидера рынка — решается узким самообслуживаемым MVP одной ключевой функции."
+        (isEn
+          ? "Bloated onboarding when copying too many incumbent features — mitigated by launching a lean self-serve single-workflow MVP."
+          : "Длинный онбординг при попытке охватить весь функционал лидера рынка — решается узким самообслуживаемым MVP одной ключевой функции.")
     ),
     falsificationTrigger: String(
       raw.falsificationTrigger ||
         (passedAll
-          ? "Если в реальном аутриче клиенты потребуют онбординг >3 недель или интеграцию с закрытой ERP без предоплаты."
+          ? isEn
+            ? "If outbound pilots demand >3-week enterprise onboarding or closed ERP integrations before upfront payment."
+            : "Если в реальном аутриче клиенты потребуют онбординг >3 недель или интеграцию с закрытой ERP без предоплаты."
+          : isEn
+          ? `Verdict overturned if barriers (${rejectedCodes.join(", ")}) are removed and $300M+ benchmark is confirmed.`
           : `Вердикт пересматривается при полном устранении причин отсева (${rejectedCodes.join(", ")}) и подтверждении эталона $300M+.`)
     ),
     sourceTitle: String(raw.sourceTitle || fallbackSourceTitle),
@@ -800,7 +910,12 @@ function sanitizeCard(
     rejectedCodes,
     primaryRejectReason: passedAll
       ? undefined
-      : String(raw.primaryRejectReason || `Не пройдены критерии: ${rejectedCodes.join(", ")}`),
+      : String(
+          raw.primaryRejectReason ||
+            (isEn
+              ? `Failed criteria: ${rejectedCodes.join(", ")}`
+              : `Не пройдены критерии: ${rejectedCodes.join(", ")}`)
+        ),
     edgeCaseNote: raw.edgeCaseNote ? String(raw.edgeCaseNote) : undefined,
     scoreBreakdown,
     baseProbability90d: passedAll
@@ -808,22 +923,35 @@ function sanitizeCard(
       : Math.min(28, baseProbability90d),
     whyThisRank: String(
       raw.whyThisRank ||
-        "Сравнительный индекс рассчитан по скорости сборки MVP, простоте первой карточной оплаты и отсутствию регуляторных барьеров."
+        (isEn
+          ? "Comparative index weighted by MVP build speed, self-serve card payment friction, and low regulatory barriers."
+          : "Сравнительный индекс рассчитан по скорости сборки MVP, простоте первой карточной оплаты и отсутствию регуляторных барьеров.")
     ),
     blueprint90d: passedAll
       ? {
           wedgeAgainstGiant: String(
             bpRaw.wedgeAgainstGiant ||
-              "Узкая специализация под один сегмент SMB с запуском за 10 минут без годовых Enterprise-договоров."
+              (isEn
+                ? "Focused vertical wedge with 10-minute self-serve onboarding and zero annual contracts."
+                : "Узкая специализация под один сегмент SMB с запуском за 10 минут без годовых Enterprise-договоров.")
           ),
           weeks1_3_mvp: String(
-            bpRaw.weeks1_3_mvp || "Сборка ядра продукта, self-serve онбординга и биллинга Stripe."
+            bpRaw.weeks1_3_mvp ||
+              (isEn
+                ? "Build core workflow, self-serve onboarding, and Stripe Checkout."
+                : "Сборка ядра продукта, self-serve онбординга и биллинга Stripe.")
           ),
           weeks4_6_traction: String(
-            bpRaw.weeks4_6_traction || "Прямой аутрич по базе ЛПР с персонализированным демо."
+            bpRaw.weeks4_6_traction ||
+              (isEn
+                ? "Direct decision-maker outreach with personalized short product demos."
+                : "Прямой аутрич по базе ЛПР с персонализированным демо.")
           ),
           weeks7_12_monetization: String(
-            bpRaw.weeks7_12_monetization || "Перевод триалов в ежемесячную подписку $99–$249/мес."
+            bpRaw.weeks7_12_monetization ||
+              (isEn
+                ? "Convert trial pilots into flat $99–$249/mo recurring subscriptions."
+                : "Перевод триалов в ежемесячную подписку $99–$249/мес.")
           ),
           defaultArpuUsd: Number(bpRaw.defaultArpuUsd) || 149,
           defaultLeadsPerMonth: Number(bpRaw.defaultLeadsPerMonth) || 180,
@@ -839,14 +967,16 @@ function sanitizeCard(
 export async function scanSingleQuery(
   query: string,
   ycPrefetched?: YcCompany,
-  hnPrefetched?: { title: string; url?: string; date?: string }
+  hnPrefetched?: { title: string; url?: string; date?: string },
+  locale: Locale = "ru"
 ): Promise<{
   card: BusinessModelCard;
   telemetryLog: string[];
 }> {
+  const isEn = locale === "en";
   const telemetryLog: string[] = [];
   const qClean = query.trim();
-  telemetryLog.push(`Запрос принят: "${qClean}"`);
+  telemetryLog.push(isEn ? `Query received: "${qClean}"` : `Запрос принят: "${qClean}"`);
 
   // 1. Check YC Top Companies Registry
   const ycList = await getYcTopCompanies();
@@ -867,10 +997,16 @@ export async function scanSingleQuery(
 
   if (matchedYc) {
     telemetryLog.push(
-      `Найден профиль в глобальном реестре Y Combinator Top Companies: ${matchedYc.name} (${matchedYc.batch || "YC"}, статус: ${matchedYc.status || "Active"})`
+      isEn
+        ? `Matched in Y Combinator Top Companies registry: ${matchedYc.name} (${matchedYc.batch || "YC"}, status: ${matchedYc.status || "Active"})`
+        : `Найден профиль в глобальном реестре Y Combinator Top Companies: ${matchedYc.name} (${matchedYc.batch || "YC"}, статус: ${matchedYc.status || "Active"})`
     );
   } else {
-    telemetryLog.push("Прямого совпадения в YC Top Companies нет — запрашиваю Wikipedia API и открытые пресс-источники");
+    telemetryLog.push(
+      isEn
+        ? "No direct match in YC Top Companies — querying Wikipedia API & public press"
+        : "Прямого совпадения в YC Top Companies нет — запрашиваю Wikipedia API и открытые пресс-источники"
+    );
   }
 
   // 2. Probe URL + Wikipedia Search/Summary API + HN Press Index in parallel
@@ -890,17 +1026,31 @@ export async function scanSingleQuery(
   if (siteInfo) {
     if (siteInfo.reachable) {
       telemetryLog.push(
-        `Телеметрия сайта ${siteInfo.domain}: HTTP 200, /pricing=${siteInfo.hasPricingPage ? "обнаружен" : "нет"}, сигналы выручки: ${siteInfo.recurringSignals.join(", ") || "неявные"}`
+        isEn
+          ? `Site telemetry ${siteInfo.domain}: HTTP 200, /pricing=${siteInfo.hasPricingPage ? "detected" : "none"}, revenue signals: ${siteInfo.recurringSignals.join(", ") || "implicit"}`
+          : `Телеметрия сайта ${siteInfo.domain}: HTTP 200, /pricing=${siteInfo.hasPricingPage ? "обнаружен" : "нет"}, сигналы выручки: ${siteInfo.recurringSignals.join(", ") || "неявные"}`
       );
     } else {
-      telemetryLog.push(`Сайт ${candidateUrl} закрыт (Cloudflare/антибот) или недоступен — опираемся на Wikipedia API и пресс-индекс`);
+      telemetryLog.push(
+        isEn
+          ? `Site ${candidateUrl} blocked (Cloudflare/antibot) or unreachable — relying on Wikipedia API & press index`
+          : `Сайт ${candidateUrl} закрыт (Cloudflare/антибот) или недоступен — опираемся на Wikipedia API и пресс-индекс`
+      );
     }
   }
 
   if (wikiInfo.found) {
-    telemetryLog.push(`Wikipedia Search/Summary API: найдена статья "${wikiInfo.title}"`);
+    telemetryLog.push(
+      isEn
+        ? `Wikipedia Search/Summary API: matched "${wikiInfo.title}"`
+        : `Wikipedia Search/Summary API: найдена статья "${wikiInfo.title}"`
+    );
   } else {
-    telemetryLog.push("Wikipedia Search/Summary API: отдельная статья о компании не найдена");
+    telemetryLog.push(
+      isEn
+        ? "Wikipedia Search/Summary API: no dedicated company article found"
+        : "Wikipedia Search/Summary API: отдельная статья о компании не найдена"
+    );
   }
 
   // 3. Deterministic K5 ($300M+) scale fact extraction before LLM
@@ -909,18 +1059,29 @@ export async function scanSingleQuery(
     ycMatch: matchedYc,
     siteInfo,
     stories,
+    locale,
   });
 
   if (scaleVerification.confirmed300m) {
-    telemetryLog.push(`Статус К5: Подтверждён ($300M+) — ${scaleVerification.extractedValuationLabel}`);
+    telemetryLog.push(
+      isEn
+        ? `K5 Status: Verified ($300M+) — ${scaleVerification.extractedValuationLabel}`
+        : `Статус К5: Подтверждён ($300M+) — ${scaleVerification.extractedValuationLabel}`
+    );
   } else {
-    telemetryLog.push("Статус К5: прямые цифры $300M+ в открытой выдаче не найдены — проверяем наличие глобального аналога $300M+ или ставим «Требуется ручная проверка К5»");
+    telemetryLog.push(
+      isEn
+        ? "K5 Status: no direct $300M+ numbers in open sources — checking global $300M+ analog or marking Manual Review"
+        : "Статус К5: прямые цифры $300M+ в открытой выдаче не найдены — проверяем наличие глобального аналога $300M+ или ставим «Требуется ручная проверка К5»"
+    );
   }
 
   const bestStory = stories.find((s) => s.url) || stories[0];
   if (bestStory?.url) {
     telemetryLog.push(
-      `Найден источник в HN Algolia: "${(bestStory.title || "").slice(0, 70)}" (${(bestStory.created_at || "").slice(0, 10)})`
+      isEn
+        ? `Matched HN Algolia source: "${(bestStory.title || "").slice(0, 70)}" (${(bestStory.created_at || "").slice(0, 10)})`
+        : `Найден источник в HN Algolia: "${(bestStory.title || "").slice(0, 70)}" (${(bestStory.created_at || "").slice(0, 10)})`
     );
   }
 
@@ -1002,10 +1163,14 @@ export async function scanSingleQuery(
     2
   );
 
-  const llmJson = await callLlmJson(contextPayload);
+  const llmJson = await callLlmJson(contextPayload, locale);
 
   if (llmJson) {
-    telemetryLog.push("Структурный аудит К1–К5 и расчёт сравнительного индекса завершены");
+    telemetryLog.push(
+      isEn
+        ? "K1–K5 audit and comparative launch index computed"
+        : "Структурный аудит К1–К5 и расчёт сравнительного индекса завершены"
+    );
     const card = sanitizeCard(
       llmJson,
       verifiedCompanyUrl,
@@ -1013,14 +1178,23 @@ export async function scanSingleQuery(
       verifiedSourceTitle,
       verifiedSourceDate,
       hnPrefetched
-        ? "Show HN + Wikipedia API + аудит"
+        ? isEn
+          ? "Show HN + Wikipedia API + Audit"
+          : "Show HN + Wikipedia API + аудит"
         : matchedYc
-        ? "Реестр YC + Wikipedia API + телеметрия сайта"
+        ? isEn
+          ? "YC Registry + Wikipedia API + Site Telemetry"
+          : "Реестр YC + Wikipedia API + телеметрия сайта"
         : wikiInfo.found
-        ? "Wikipedia API + телеметрия сайта"
+        ? isEn
+          ? "Wikipedia API + Site Telemetry"
+          : "Wikipedia API + телеметрия сайта"
+        : isEn
+        ? "Open Sources + Press Index"
         : "Открытые источники + пресс-индекс",
       scaleVerification,
       {
+        locale,
         isHeuristicFallback: false,
         sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc || wikiInfo.found),
         hasPublicExistence: Boolean(
@@ -1035,7 +1209,11 @@ export async function scanSingleQuery(
   }
 
   // 5. Deterministic fallback if external LLM is unreachable
-  telemetryLog.push("Внешняя LLM недоступна — применена резервная эвристика без LLM (низкая уверенность)");
+  telemetryLog.push(
+    isEn
+      ? "External LLM unavailable — applied heuristic estimate without LLM (low confidence)"
+      : "Внешняя LLM недоступна — применена резервная эвристика без LLM (низкая уверенность)"
+  );
   const combinedLow = `${qClean} ${wikiInfo.extract} ${matchedYc?.long_description || ""} ${matchedYc?.industries?.join(" ") || ""} ${siteInfo?.title || ""} ${siteInfo?.description || ""}`.toLowerCase();
   const isCis = CIS_KEYWORDS.some((k) => combinedLow.includes(k));
   const isTradingGov = /trading|forex|crypto exchange|brokerage|govtech|municipality|трейдинг|форекс|госзакуп|госсервис/i.test(combinedLow);
@@ -1043,80 +1221,155 @@ export async function scanSingleQuery(
   const isLicensed = isTradingGov || isCreditInsCustody || /telehealth|prescription|pharmacy|hipaa|bank|телемедицин|аптек|лицензи/i.test(combinedLow);
   const isOneOff = /one-off|template store|разовая продажа/i.test(combinedLow);
   const has300m = scaleVerification.confirmed300m;
+  const k5NoteFallback = getK5UnverifiedNote(locale);
 
-  const fallbackRaw: Record<string, unknown> = {
-    name: matchedYc
-      ? `${matchedYc.one_liner || matchedYc.name} (модель ${matchedYc.name})`
-      : hnPrefetched?.title
-      ? hnPrefetched.title.replace(/^Show HN:\s*/i, "").slice(0, 96)
-      : `Облачный продукт в нише: ${qClean}`,
-    sector: matchedYc?.industries?.join(" / ") || "B2B Software",
-    exampleCompany: matchedYc?.name || siteInfo?.domain || qClean,
-    companyUrl: verifiedCompanyUrl,
-    companyValuation: scaleVerification.confirmed300m
-      ? scaleVerification.extractedValuationLabel || "$300M+ (подтверждено открытыми источниками)"
-      : K5_UNVERIFIED_NOTE,
-    valuationOrderUsdM: scaleVerification.extractedOrderUsdM || 50,
-    howItMakesMoney:
-      matchedYc?.long_description?.slice(0, 260) ||
-      siteInfo?.description ||
-      "Регулярная подписка с корпоративных или SMB-клиентов за автоматизацию целевого рабочего процесса.",
-    revenueFormat: "B2B SaaS подписка ($49–$299 / мес)",
-    revenueTypeTag: isCreditInsCustody ? "financial_risk" : isOneOff ? "one_off" : "b2b_saas",
-    targetCustomer: "Малый и средний бизнес на глобальном рынке",
-    market: matchedYc?.all_locations || "США / ЕС (вне СНГ)",
-    failurePoint:
-      "Риск затянуть разработку копированием второстепенных функций лидера вместо запуска одной ключевой self-serve фичи за 3 недели.",
-    falsificationTrigger: scaleVerification.confirmed300m
-      ? "Если клиенты потребуют длинный корпоративный аудит безопасности или прямой договор до первого платежа."
-      : "Если при ручной проверке К5 не найдётся ни одного прибыльного эталона категории масштаба $300M+.",
-    sourceTitle: verifiedSourceTitle,
-    sourceUrl: verifiedSourceUrl,
-    sourceDate: verifiedSourceDate,
-    geoExcluded: isCis,
-    criteria: {
-      c1_legal_online: {
-        passed: !isLicensed,
-        confidence: 58,
-        note: isLicensed
-          ? "Эвристика: обнаружены слова-маркеры лицензируемой деятельности (требует ручной проверки)."
-          : "Эвристика: явных триггеров лицензирования в тексте не найдено (нужна ручная проверка).",
-      },
-      c2_recurring: {
-        passed: !isOneOff,
-        confidence: 62,
-        note: isOneOff ? "Эвристика: разовая продажа." : "Эвристика: вероятна подписная или регулярная выручка.",
-      },
-      c3_no_custody_credit_ins: {
-        passed: !isCreditInsCustody,
-        confidence: 56,
-        note: isCreditInsCustody
-          ? "Эвристика: обнаружены признаки кредита, страховки или хранения денег."
-          : "Эвристика: прямой софт без явных признаков кастодиалки (требует ручной проверки).",
-      },
-      c4_no_trading_gov: {
-        passed: !isTradingGov,
-        confidence: 64,
-        note: isTradingGov ? "Эвристика: похоже на трейдинг или госсектор." : "Эвристика: коммерческий негосударственный сегмент.",
-      },
-      c5_proven_300m: {
-        passed: has300m,
-        confidence: scaleVerification.confirmed300m ? 82 : 55,
-        note: scaleVerification.confirmed300m
-          ? `Подтверждено автоматически: ${scaleVerification.evidenceSummary}`
-          : K5_UNVERIFIED_NOTE,
-      },
-    },
-    scoreBreakdown: {
-      mvpSpeed: 13,
-      timeToFirstDollar: 12,
-      acquisitionEase: 10,
-      lowComplianceFriction: isLicensed ? 2 : 9,
-      entryWindow: 7,
-    },
-    whyThisRank:
-      "Оценка эвристикой (без LLM): баллы и уверенность 55–65% занижены до ручной верификации модели.",
-  };
+  const fallbackRaw: Record<string, unknown> = isEn
+    ? {
+        name: matchedYc
+          ? `${matchedYc.one_liner || matchedYc.name} (${matchedYc.name} model)`
+          : hnPrefetched?.title
+          ? hnPrefetched.title.replace(/^Show HN:\s*/i, "").slice(0, 96)
+          : `Cloud Product in Niche: ${qClean}`,
+        sector: matchedYc?.industries?.join(" / ") || "B2B Software",
+        exampleCompany: matchedYc?.name || siteInfo?.domain || qClean,
+        companyUrl: verifiedCompanyUrl,
+        companyValuation: scaleVerification.confirmed300m
+          ? scaleVerification.extractedValuationLabel || "$300M+ (verified via public sources)"
+          : k5NoteFallback,
+        valuationOrderUsdM: scaleVerification.extractedOrderUsdM || 50,
+        howItMakesMoney:
+          matchedYc?.long_description?.slice(0, 260) ||
+          siteInfo?.description ||
+          "Recurring B2B/SMB subscription for automating a targeted operational workflow.",
+        revenueFormat: "B2B SaaS Subscription ($49–$299/mo)",
+        revenueTypeTag: isCreditInsCustody ? "financial_risk" : isOneOff ? "one_off" : "b2b_saas",
+        targetCustomer: "Small and midsize businesses globally",
+        market: matchedYc?.all_locations || "US / EU (Global outside CIS)",
+        failurePoint:
+          "Risk of delaying launch by rebuilding secondary features instead of shipping one core self-serve workflow in 3 weeks.",
+        falsificationTrigger: scaleVerification.confirmed300m
+          ? "If pilot prospects demand multi-week security audits or custom contracts before card payment."
+          : "If manual K5 audit finds no profitable $300M+ benchmark operating this model.",
+        sourceTitle: verifiedSourceTitle,
+        sourceUrl: verifiedSourceUrl,
+        sourceDate: verifiedSourceDate,
+        geoExcluded: isCis,
+        criteria: {
+          c1_legal_online: {
+            passed: !isLicensed,
+            confidence: 58,
+            note: isLicensed
+              ? "Heuristic: detected keywords for licensed/regulated operations (manual check required)."
+              : "Heuristic: no obvious licensing triggers detected in public text (manual review advised).",
+          },
+          c2_recurring: {
+            passed: !isOneOff,
+            confidence: 62,
+            note: isOneOff ? "Heuristic: one-off transaction." : "Heuristic: likely recurring subscription revenue.",
+          },
+          c3_no_custody_credit_ins: {
+            passed: !isCreditInsCustody,
+            confidence: 56,
+            note: isCreditInsCustody
+              ? "Heuristic: detected lending, insurance, or custody signals."
+              : "Heuristic: direct software without obvious custody risk (manual check advised).",
+          },
+          c4_no_trading_gov: {
+            passed: !isTradingGov,
+            confidence: 64,
+            note: isTradingGov ? "Heuristic: resembles trading or public sector." : "Heuristic: commercial non-government sector.",
+          },
+          c5_proven_300m: {
+            passed: has300m,
+            confidence: scaleVerification.confirmed300m ? 82 : 55,
+            note: scaleVerification.confirmed300m
+              ? `Auto-verified: ${scaleVerification.evidenceSummary}`
+              : k5NoteFallback,
+          },
+        },
+        scoreBreakdown: {
+          mvpSpeed: 13,
+          timeToFirstDollar: 12,
+          acquisitionEase: 10,
+          lowComplianceFriction: isLicensed ? 2 : 9,
+          entryWindow: 7,
+        },
+        whyThisRank:
+          "Heuristic estimate (No LLM): scores and confidence capped at 55–65% pending manual verification.",
+      }
+    : {
+        name: matchedYc
+          ? `${matchedYc.one_liner || matchedYc.name} (модель ${matchedYc.name})`
+          : hnPrefetched?.title
+          ? hnPrefetched.title.replace(/^Show HN:\s*/i, "").slice(0, 96)
+          : `Облачный продукт в нише: ${qClean}`,
+        sector: matchedYc?.industries?.join(" / ") || "B2B Software",
+        exampleCompany: matchedYc?.name || siteInfo?.domain || qClean,
+        companyUrl: verifiedCompanyUrl,
+        companyValuation: scaleVerification.confirmed300m
+          ? scaleVerification.extractedValuationLabel || "$300M+ (подтверждено открытыми источниками)"
+          : k5NoteFallback,
+        valuationOrderUsdM: scaleVerification.extractedOrderUsdM || 50,
+        howItMakesMoney:
+          matchedYc?.long_description?.slice(0, 260) ||
+          siteInfo?.description ||
+          "Регулярная подписка с корпоративных или SMB-клиентов за автоматизацию целевого рабочего процесса.",
+        revenueFormat: "B2B SaaS подписка ($49–$299 / мес)",
+        revenueTypeTag: isCreditInsCustody ? "financial_risk" : isOneOff ? "one_off" : "b2b_saas",
+        targetCustomer: "Малый и средний бизнес на глобальном рынке",
+        market: matchedYc?.all_locations || "США / ЕС (вне СНГ)",
+        failurePoint:
+          "Риск затянуть разработку копированием второстепенных функций лидера вместо запуска одной ключевой self-serve фичи за 3 недели.",
+        falsificationTrigger: scaleVerification.confirmed300m
+          ? "Если клиенты потребуют длинный корпоративный аудит безопасности или прямой договор до первого платежа."
+          : "Если при ручной проверке К5 не найдётся ни одного прибыльного эталона категории масштаба $300M+.",
+        sourceTitle: verifiedSourceTitle,
+        sourceUrl: verifiedSourceUrl,
+        sourceDate: verifiedSourceDate,
+        geoExcluded: isCis,
+        criteria: {
+          c1_legal_online: {
+            passed: !isLicensed,
+            confidence: 58,
+            note: isLicensed
+              ? "Эвристика: обнаружены слова-маркеры лицензируемой деятельности (требует ручной проверки)."
+              : "Эвристика: явных триггеров лицензирования в тексте не найдено (нужна ручная проверка).",
+          },
+          c2_recurring: {
+            passed: !isOneOff,
+            confidence: 62,
+            note: isOneOff ? "Эвристика: разовая продажа." : "Эвристика: вероятна подписная или регулярная выручка.",
+          },
+          c3_no_custody_credit_ins: {
+            passed: !isCreditInsCustody,
+            confidence: 56,
+            note: isCreditInsCustody
+              ? "Эвристика: обнаружены признаки кредита, страховки или хранения денег."
+              : "Эвристика: прямой софт без явных признаков кастодиалки (требует ручной проверки).",
+          },
+          c4_no_trading_gov: {
+            passed: !isTradingGov,
+            confidence: 64,
+            note: isTradingGov ? "Эвристика: похоже на трейдинг или госсектор." : "Эвристика: коммерческий негосударственный сегмент.",
+          },
+          c5_proven_300m: {
+            passed: has300m,
+            confidence: scaleVerification.confirmed300m ? 82 : 55,
+            note: scaleVerification.confirmed300m
+              ? `Подтверждено автоматически: ${scaleVerification.evidenceSummary}`
+              : k5NoteFallback,
+          },
+        },
+        scoreBreakdown: {
+          mvpSpeed: 13,
+          timeToFirstDollar: 12,
+          acquisitionEase: 10,
+          lowComplianceFriction: isLicensed ? 2 : 9,
+          entryWindow: 7,
+        },
+        whyThisRank:
+          "Оценка эвристикой (без LLM): баллы и уверенность 55–65% занижены до ручной верификации модели.",
+      };
 
   const card = sanitizeCard(
     fallbackRaw,
@@ -1124,9 +1377,10 @@ export async function scanSingleQuery(
     verifiedSourceUrl,
     verifiedSourceTitle,
     verifiedSourceDate,
-    "Оценка эвристикой (без LLM)",
+    isEn ? "Heuristic Estimate (No LLM)" : "Оценка эвристикой (без LLM)",
     scaleVerification,
     {
+      locale,
       isHeuristicFallback: true,
       sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc || wikiInfo.found),
     }
@@ -1142,7 +1396,8 @@ function extractShowHnProductName(title: string): string {
 
 export async function discoverBatchFromWeb(
   sectorFilter: string,
-  excludeNames: string[]
+  excludeNames: string[],
+  locale: Locale = "ru"
 ): Promise<{
   cards: BusinessModelCard[];
   passedCards: BusinessModelCard[];
@@ -1201,14 +1456,19 @@ export async function discoverBatchFromWeb(
   const pickedHn = hnCandidates.slice(0, 1);
 
   const scanJobs: Array<Promise<{ card: BusinessModelCard; telemetryLog: string[] }>> = [
-    ...pickedYc.map((c) => scanSingleQuery(c.name, c)),
+    ...pickedYc.map((c) => scanSingleQuery(c.name, c, undefined, locale)),
     ...pickedHn.map((s) => {
       const cleanName = extractShowHnProductName(s.title || "");
-      return scanSingleQuery(cleanName, undefined, {
-        title: s.title || cleanName,
-        url: s.url,
-        date: s.created_at,
-      });
+      return scanSingleQuery(
+        cleanName,
+        undefined,
+        {
+          title: s.title || cleanName,
+          url: s.url,
+          date: s.created_at,
+        },
+        locale
+      );
     }),
   ];
 
@@ -1223,6 +1483,9 @@ export async function discoverBatchFromWeb(
     rejectedCards,
     rawBatchScanned,
     evaluatedCount: cards.length,
-    sourceSummary: `Просмотрено ${rawBatchScanned} кандидатов (YC: ${ycList.length}, Show HN: ${hnStories.length}) → глубокий разбор ${cards.length} (допущено ${passedCards.length}, отсеяно ${rejectedCards.length})`,
+    sourceSummary:
+      locale === "en"
+        ? `Screened ${rawBatchScanned} candidates (YC: ${ycList.length}, Show HN: ${hnStories.length}) → deep audit ${cards.length} (passed ${passedCards.length}, rejected ${rejectedCards.length})`
+        : `Просмотрено ${rawBatchScanned} кандидатов (YC: ${ycList.length}, Show HN: ${hnStories.length}) → глубокий разбор ${cards.length} (допущено ${passedCards.length}, отсеяно ${rejectedCards.length})`,
   };
 }

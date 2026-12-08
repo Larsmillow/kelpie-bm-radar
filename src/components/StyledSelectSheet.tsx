@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useLocale } from "@/lib/i18n";
 import { IconCheck, IconSort, IconX } from "./Icons";
 
 export interface StyledSelectOption<T extends string = string> {
@@ -31,6 +32,7 @@ export default function StyledSelectSheet<T extends string = string>({
   showSortIcon = false,
   fullWidth = false,
 }: Props<T>) {
+  const { locale } = useLocale();
   const [open, setOpen] = useState(false);
   const [canPortal, setCanPortal] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -140,7 +142,7 @@ export default function StyledSelectSheet<T extends string = string>({
                   type="button"
                   className="install-sheet-close"
                   onClick={() => setOpen(false)}
-                  aria-label="Закрыть меню"
+                  aria-label={locale === "en" ? "Close menu" : "Закрыть меню"}
                 >
                   <IconX size={16} />
                 </button>

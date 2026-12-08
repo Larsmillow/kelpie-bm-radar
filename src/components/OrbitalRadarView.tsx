@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { EvaluatedModel, evaluatePortfolio } from "@/lib/scoring";
+import { useLocale } from "@/lib/i18n";
+import { EvaluatedModel } from "@/lib/scoring";
 import { formatValuationShort, localizeSector } from "@/lib/formatters";
 import CompanyLogo from "./CompanyLogo";
 
@@ -86,13 +87,13 @@ function placeRingNodes(
   }));
 }
 
-function getCriteriaSummary(m: EvaluatedModel) {
+function getCriteriaSummary(m: EvaluatedModel, isEn: boolean) {
   const entries = [
-    { code: "К1", item: m.criteria.c1_legal_online },
-    { code: "К2", item: m.criteria.c2_recurring },
-    { code: "К3", item: m.criteria.c3_no_custody_credit_ins },
-    { code: "К4", item: m.criteria.c4_no_trading_gov },
-    { code: "К5", item: m.criteria.c5_proven_300m },
+    { code: isEn ? "K1" : "К1", item: m.criteria.c1_legal_online },
+    { code: isEn ? "K2" : "К2", item: m.criteria.c2_recurring },
+    { code: isEn ? "K3" : "К3", item: m.criteria.c3_no_custody_credit_ins },
+    { code: isEn ? "K4" : "К4", item: m.criteria.c4_no_trading_gov },
+    { code: isEn ? "K5" : "К5", item: m.criteria.c5_proven_300m },
   ];
   const minConf = Math.min(...entries.map((e) => e.item.confidence));
   return { entries, minConf };
@@ -104,6 +105,9 @@ export default function OrbitalRadarView({
   rejectedModels,
   onOpenPlan,
 }: Props) {
+  const { locale } = useLocale();
+  const isEn = locale === "en";
+
   const sortedPassed = useMemo(
     () => [...allPassed].sort((a, b) => (a.rankFromTop || 99) - (b.rankFromTop || 99)),
     [allPassed]
@@ -139,7 +143,7 @@ export default function OrbitalRadarView({
 
   const activeModel = activeNode?.model || null;
   const hoveredNode = hoveredId ? nodes.find((n) => n.model.id === hoveredId) || null : null;
-  const criteriaInfo = activeModel ? getCriteriaSummary(activeModel) : null;
+  const criteriaInfo = activeModel ? getCriteriaSummary(activeModel, isEn) : null;
 
   return (
     <div className="orbital-layout">
@@ -147,21 +151,26 @@ export default function OrbitalRadarView({
       <div className="orbital-dial-card">
         <div className="orbital-dial-head">
           <div>
-            <div className="kpi-lbl">Радар запуска · Горизонт 90 дней</div>
+            <div className="kpi-lbl">
+              {isEn ? "Launch Radar · 90-Day Horizon" : "Радар запуска · Горизонт 90 дней"}
+            </div>
             <div style={{ fontSize: 13, color: "var(--ink-secondary)", marginTop: 2 }}>
-              Ближе к центру — быстрее 1-я оплата. Красные точки за щитом кликабельны — можно изучить причину отсева.
+              {isEn
+                ? "Closer to center = faster 1st payment. Red nodes outside the shield are clickable to inspect rejection causes."
+                : "Ближе к центру — быстрее 1-я оплата. Красные точки за щитом кликабельны — можно изучить причину отсева."}
             </div>
           </div>
 
           <div className="orbital-legend">
             <span className="orbital-leg-item">
-              <span className="orbital-leg-dot active" /> В фильтре
+              <span className="orbital-leg-dot active" /> {isEn ? "In filter" : "В фильтре"}
             </span>
             <span className="orbital-leg-item">
-              <span className="orbital-leg-dot muted" /> Вне фильтра
+              <span className="orbital-leg-dot muted" /> {isEn ? "Out of filter" : "Вне фильтра"}
             </span>
             <span className="orbital-leg-item">
-              <span className="orbital-leg-dot shield" /> Отсев ({rejectedModels.length})
+              <span className="orbital-leg-dot shield" />{" "}
+              {isEn ? `Rejected (${rejectedModels.length})` : `Отсев (${rejectedModels.length})`}
             </span>
           </div>
         </div>
@@ -171,7 +180,11 @@ export default function OrbitalRadarView({
           <svg
             viewBox={`0 0 ${DIAL_SIZE} ${DIAL_SIZE}`}
             className="orbital-svg"
-            aria-label="Радар запуска бизнес-моделей на горизонте 90 дней"
+            aria-label={
+              isEn
+                ? "Business model launch radar on 90-day horizon"
+                : "Радар запуска бизнес-моделей на горизонте 90 дней"
+            }
           >
             <defs>
               <radialGradient id="dialCoreGlow" cx="50%" cy="50%" r="50%">
@@ -197,30 +210,29 @@ export default function OrbitalRadarView({
             <circle cx={CX} cy={CY} r={22} className="orbital-bullseye" />
             <circle cx={CX} cy={CY} r={4} fill="#1438A6" />
 
-            {/* Opaque Pill Capsules for Ring Labels (Zero Line Overlap) */}
+            {/* Opaque Pill Capsules for Ring Labels */}
             <g transform={`translate(${CX}, ${CY - 104})`}>
               <rect x={-44} y={-11} width={88} height={22} rx={11} className="orbital-pill-bg accent" />
               <text x={0} y={4} textAnchor="middle" className="orbital-pill-txt accent">
-                до 40 дн.
+                {isEn ? "≤40d" : "до 40 дн."}
               </text>
             </g>
 
             <g transform={`translate(${CX}, ${CY - 186})`}>
               <rect x={-46} y={-11} width={92} height={22} rx={11} className="orbital-pill-bg" />
               <text x={0} y={4} textAnchor="middle" className="orbital-pill-txt">
-                40–60 дн.
+                {isEn ? "40–60d" : "40–60 дн."}
               </text>
             </g>
 
             <g transform={`translate(${CX}, ${CY - 284})`}>
               <rect x={-86} y={-11} width={172} height={22} rx={11} className="orbital-pill-bg shield" />
               <text x={0} y={4} textAnchor="middle" className="orbital-pill-txt shield">
-                60–90 ДН. · ЩИТ К1–К5
+                {isEn ? "60–90D · K1–K5 SHIELD" : "60–90 ДН. · ЩИТ К1–К5"}
               </text>
             </g>
           </svg>
 
-          {/* Positioned Crisp Node Buttons (Zero Overlap with Capsules) */}
           {nodes.map((node) => {
             const leftPct = (node.x / DIAL_SIZE) * 100;
             const topPct = (node.y / DIAL_SIZE) * 100;
@@ -237,7 +249,7 @@ export default function OrbitalRadarView({
                   onMouseLeave={() => setHoveredId(null)}
                   onClick={() => setSelectedId(node.model.id)}
                   title={`${node.model.exampleCompany} · ${node.model.dynamicRejectCodes.join(", ")}`}
-                  aria-label={`${node.model.exampleCompany} — отсев ${node.model.dynamicRejectCodes.join(", ")}`}
+                  aria-label={`${node.model.exampleCompany} — ${isEn ? "rejected" : "отсев"} ${node.model.dynamicRejectCodes.join(", ")}`}
                 />
               );
             }
@@ -253,7 +265,7 @@ export default function OrbitalRadarView({
                 onMouseEnter={() => setHoveredId(node.model.id)}
                 onMouseLeave={() => setHoveredId(null)}
                 onClick={() => setSelectedId(node.model.id)}
-                title={`${node.model.exampleCompany} · Индекс ${node.model.adjustedProbability90d} · ${node.model.estimatedDaysRange}`}
+                title={`${node.model.exampleCompany} · ${isEn ? "Index" : "Индекс"} ${node.model.adjustedProbability90d} · ${node.model.estimatedDaysRange}`}
               >
                 <CompanyLogo
                   domain={node.model.companyDomain}
@@ -267,19 +279,21 @@ export default function OrbitalRadarView({
             );
           })}
 
-          {/* 1-Line Live Hover Tooltip Strip */}
           {hoveredNode && (
             <div className={`orbital-hover-toast ${hoveredNode.isRejected ? "shield" : ""}`}>
               {hoveredNode.isRejected ? (
                 <span>
-                  <strong>{hoveredNode.model.exampleCompany}</strong> · Отсев{" "}
+                  <strong>{hoveredNode.model.exampleCompany}</strong> · {isEn ? "Rejected" : "Отсев"}{" "}
                   {hoveredNode.model.dynamicRejectCodes.join(", ")}
                 </span>
               ) : (
                 <span>
-                  <strong>№ {hoveredNode.model.rankFromTop} {hoveredNode.model.exampleCompany}</strong>{" "}
-                  · Индекс {hoveredNode.model.adjustedProbability90d} · ~${hoveredNode.model.minBudgetUsd} ·{" "}
-                  {hoveredNode.model.estimatedDaysRange}
+                  <strong>
+                    {isEn ? `#${hoveredNode.model.rankFromTop}` : `№ ${hoveredNode.model.rankFromTop}`}{" "}
+                    {hoveredNode.model.exampleCompany}
+                  </strong>{" "}
+                  · {isEn ? "Index" : "Индекс"} {hoveredNode.model.adjustedProbability90d} · ~$
+                  {hoveredNode.model.minBudgetUsd} · {hoveredNode.model.estimatedDaysRange}
                 </span>
               )}
             </div>
@@ -302,11 +316,11 @@ export default function OrbitalRadarView({
                   <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                     <span className={`badge ${activeModel.effectivePassed ? "badge-pass" : "badge-fail"}`}>
                       {activeModel.effectivePassed
-                        ? `№ ${activeModel.rankFromTop} · 5/5`
-                        : `ОТСЕВ ${activeModel.dynamicRejectCodes.join(", ")}`}
+                        ? `${isEn ? "#" : "№ "}${activeModel.rankFromTop} · 5/5`
+                        : `${isEn ? "REJECTED" : "ОТСЕВ"} ${activeModel.dynamicRejectCodes.join(", ")}`}
                     </span>
                     <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                      {formatValuationShort(activeModel.companyValuation)}
+                      {formatValuationShort(activeModel.companyValuation, locale)}
                     </span>
                   </div>
                   <h3 style={{ fontSize: 20, marginTop: 4 }}>{activeModel.exampleCompany}</h3>
@@ -315,7 +329,7 @@ export default function OrbitalRadarView({
             </div>
 
             <div style={{ fontSize: 12, color: "var(--ink-muted)", marginBottom: 4 }}>
-              {localizeSector(activeModel.sector)}
+              {localizeSector(activeModel.sector, locale)}
             </div>
             <p style={{ fontSize: 13.4, color: "var(--ink)", lineHeight: 1.42, marginBottom: 10, fontWeight: 500 }}>
               {activeModel.name}
@@ -324,33 +338,41 @@ export default function OrbitalRadarView({
             {activeModel.effectivePassed ? (
               <div className="orbital-metrics-3">
                 <div className="orbital-m-tile">
-                  <span className="orbital-m-lbl">Индекс 90 дн.</span>
+                  <span className="orbital-m-lbl">{isEn ? "90d Index" : "Индекс 90 дн."}</span>
                   <span className="orbital-m-val mono">{activeModel.adjustedProbability90d}</span>
                 </div>
                 <div className="orbital-m-tile">
-                  <span className="orbital-m-lbl">Бюджет</span>
+                  <span className="orbital-m-lbl">{isEn ? "Budget" : "Бюджет"}</span>
                   <span className="orbital-m-val mono">~${activeModel.minBudgetUsd}</span>
                 </div>
                 <div className="orbital-m-tile">
-                  <span className="orbital-m-lbl">1-я оплата</span>
+                  <span className="orbital-m-lbl">{isEn ? "1st Payment" : "1-я оплата"}</span>
                   <span className="orbital-m-val mono">{activeModel.estimatedDaysRange}</span>
                 </div>
               </div>
             ) : (
               <div className="orbital-reject-box">
                 <div className="kpi-lbl" style={{ color: "var(--fail)", marginBottom: 4 }}>
-                  Причина отсева
+                  {isEn ? "Rejection Reason" : "Причина отсева"}
                 </div>
                 <div style={{ fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.5 }}>
                   {activeModel.primaryRejectReason ||
-                    "Отключено текущей настройкой стратегии."}
+                    (isEn
+                      ? "Disabled by current strategy settings."
+                      : "Отключено текущей настройкой стратегии.")}
                 </div>
               </div>
             )}
 
             <div className="orbital-wedge-box">
               <div className="kpi-lbl" style={{ marginBottom: 4 }}>
-                {activeModel.effectivePassed ? "Клин для входа" : "Разбор барьера"}
+                {activeModel.effectivePassed
+                  ? isEn
+                    ? "Entry Wedge"
+                    : "Клин для входа"
+                  : isEn
+                  ? "Barrier Breakdown"
+                  : "Разбор барьера"}
               </div>
               <div style={{ fontSize: 12.8, color: "var(--ink-secondary)", lineHeight: 1.48 }}>
                 {activeModel.effectivePassed
@@ -359,7 +381,6 @@ export default function OrbitalRadarView({
               </div>
             </div>
 
-            {/* K1-K5 Minimal Confidence Strip + Failure Point + Source Link */}
             <div className="orbital-trust-block">
               <div className="orbital-k-row">
                 <div className="orbital-k-pills mono">
@@ -373,11 +394,13 @@ export default function OrbitalRadarView({
                     </span>
                   ))}
                 </div>
-                <span className="mono orbital-min-conf">мин. {criteriaInfo.minConf}%</span>
+                <span className="mono orbital-min-conf">
+                  {isEn ? `min. ${criteriaInfo.minConf}%` : `мин. ${criteriaInfo.minConf}%`}
+                </span>
               </div>
 
               <div className="orbital-failure-2line">
-                <strong>Точка отказа:</strong> {activeModel.failurePoint}
+                <strong>{isEn ? "Failure point:" : "Точка отказа:"}</strong> {activeModel.failurePoint}
               </div>
 
               <div className="orbital-source-row">
@@ -398,12 +421,20 @@ export default function OrbitalRadarView({
               style={{ width: "100%", height: 39, marginTop: "auto" }}
               onClick={() => onOpenPlan(activeModel.id)}
             >
-              {activeModel.effectivePassed ? "Открыть Launch Kit на 90 дней →" : "Открыть досье отсева →"}
+              {activeModel.effectivePassed
+                ? isEn
+                  ? "Open 90-Day Launch Kit →"
+                  : "Открыть Launch Kit на 90 дней →"
+                : isEn
+                ? "Open Rejection Dossier →"
+                : "Открыть досье отсева →"}
             </button>
           </>
         ) : (
           <div style={{ color: "var(--ink-muted)" }}>
-            Наведите на узел на радаре, чтобы увидеть сводку по модели.
+            {isEn
+              ? "Hover a radar node to preview the business model summary."
+              : "Наведите на узел на радаре, чтобы увидеть сводку по модели."}
           </div>
         )}
       </aside>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Locale, normalizeLocale } from "@/lib/i18n-shared";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -114,7 +115,8 @@ interface SoftUnderbelly {
 async function summarizePainWithLLM(
   company: string,
   modelName: string,
-  threads: PainThread[]
+  threads: PainThread[],
+  locale: Locale = "ru"
 ): Promise<{
   painBullets: string[];
   recommendedWedge: string;
@@ -123,12 +125,32 @@ async function summarizePainWithLLM(
 }> {
   const groqKey = process.env.GROQ_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
+  const isEn = locale === "en";
 
   const threadContext = threads
     .map((t, i) => `${i + 1}. [${t.source}, ${t.date}] ${t.title} — ${t.snippet}`)
     .join("\n");
 
-  const prompt = `Ты жёсткий B2B-стратег. Найди «мягкое брюхо» (наиболее уязвимый и недовольный сегмент) компании "${company}" (ниша: "${modelName}") для точечного удара за 90 дней.
+  const prompt = isEn
+    ? `You are a sharp B2B strategist. Find the "soft underbelly" (most underserved and frustrated customer segment) of "${company}" (niche: "${modelName}") for a 90-day wedge launch.
+Live public threads:
+${threadContext || "No direct HN/Reddit threads found."}
+
+Return STRICTLY valid JSON:
+{
+  "softUnderbelly": {
+    "weakSegment": "Specific underserved segment (company size + sub-niche + why incumbent ignores them, 1 sentence in English)",
+    "targetRole": "Exact decision-maker role + company size to outreach first (1 concise English line)",
+    "strikeOffer": "Concrete wedge offer hitting that pain with flat pricing and setup time (1 sentence in English)"
+  },
+  "painBullets": [
+    "Pain #1 (EN, 1 sentence)",
+    "Pain #2 (EN, 1 sentence)",
+    "Pain #3 (EN, 1 sentence)"
+  ],
+  "recommendedWedge": "Concise entry wedge (EN, 1 sentence)"
+}`
+    : `Ты жёсткий B2B-стратег. Найди «мягкое брюхо» (наиболее уязвимый и недовольный сегмент) компании "${company}" (ниша: "${modelName}") для точечного удара за 90 дней.
 Вот реальные треды в открытой сети:
 ${threadContext || "Прямые треды в HN/Reddit не найдены."}
 
@@ -147,11 +169,19 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
   "recommendedWedge": "Короткий клин входа (RU, 1 предложение)"
 }`;
 
-  const defaultUnderbelly: SoftUnderbelly = {
-    weakSegment: `Малый бизнес на 2–15 сотрудников, для которого базовый тариф ${company} стал слишком дорогим, а годовой контракт — кабальным.`,
-    targetRole: `Владелец / операционный директор (компании 3–20 чел., США / UK / Канада)`,
-    strikeOffer: `Подключение за 10 минут без годового контракта и в 2–3 раза дешевле ${company} — 7-дневный пилот с гарантией результата.`,
-  };
+  const defaultUnderbelly: SoftUnderbelly = isEn
+    ? {
+        weakSegment: `SMBs with 2–15 employees who find ${company}'s entry tier overpriced and annual lock-in punitive.`,
+        targetRole: "Founder / COO (3–20 person teams, US / UK / Canada)",
+        strikeOffer: `10-minute self-serve setup with zero annual contract at 2–3x lower cost than ${company} — backed by a 7-day pilot.`,
+      }
+    : {
+        weakSegment: `Малый бизнес на 2–15 сотрудников, для которого базовый тариф ${company} стал слишком дорогим, а годовой контракт — кабальным.`,
+        targetRole: `Владелец / операционный директор (компании 3–20 чел., США / UK / Канада)`,
+        strikeOffer: `Подключение за 10 минут без годового контракта и в 2–3 раза дешевле ${company} — 7-дневный пилот с гарантией результата.`,
+      };
+
+  const engineLabel = isEn ? "Open Discussions Index" : "Индекс открытых обсуждений";
 
   if (groqKey) {
     try {
@@ -177,7 +207,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
             painBullets: parsed.painBullets.slice(0, 3).map(String),
             recommendedWedge: String(parsed.recommendedWedge || ""),
             softUnderbelly: parsed.softUnderbelly?.weakSegment ? parsed.softUnderbelly : defaultUnderbelly,
-            engine: "Индекс открытых обсуждений",
+            engine: engineLabel,
           };
         }
       }
@@ -209,7 +239,7 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
             painBullets: parsed.painBullets.slice(0, 3).map(String),
             recommendedWedge: String(parsed.recommendedWedge || ""),
             softUnderbelly: parsed.softUnderbelly?.weakSegment ? parsed.softUnderbelly : defaultUnderbelly,
-            engine: "Индекс открытых обсуждений",
+            engine: engineLabel,
           };
         }
       }
@@ -218,26 +248,41 @@ ${threadContext || "Прямые треды в HN/Reddit не найдены."}
     }
   }
 
-  return {
-    painBullets: [
-      `Рост тарифов и доплат у ${company} при масштабировании — малые команды ищут прозрачную помесячную подписку без годовой привязки.`,
-      `Перегруженный enterprise-интерфейс: 80% клиентов пользуются 2–3 функциями, но переплачивают за комбайн.`,
-      `Медленная поддержка для небольших аккаунтов — приоритет у крупных корпоративных контрактов.`,
-    ],
-    recommendedWedge: `Узкий self-serve инструмент под один подсегмент клиентов ${company}: запуск за 10 минут без контракта и в 2–3 раза дешевле.`,
-    softUnderbelly: defaultUnderbelly,
-    engine: "Индекс открытых обсуждений",
-  };
+  return isEn
+    ? {
+        painBullets: [
+          `Pricing tiers and add-on fees at ${company} escalate quickly — lean teams look for transparent flat monthly billing.`,
+          `Overloaded enterprise UI: 80% of SMB teams use 2–3 core workflows while paying for bloated suites.`,
+          `Slow support queues for smaller accounts where enterprise contracts get priority.`,
+        ],
+        recommendedWedge: `Focused self-serve workflow for one underserved ${company} segment: 10-min setup, zero contracts, 2–3x lower cost.`,
+        softUnderbelly: defaultUnderbelly,
+        engine: engineLabel,
+      }
+    : {
+        painBullets: [
+          `Рост тарифов и доплат у ${company} при масштабировании — малые команды ищут прозрачную помесячную подписку без годовой привязки.`,
+          `Перегруженный enterprise-интерфейс: 80% клиентов пользуются 2–3 функциями, но переплачивают за комбайн.`,
+          `Медленная поддержка для небольших аккаунтов — приоритет у крупных корпоративных контрактов.`,
+        ],
+        recommendedWedge: `Узкий self-serve инструмент под один подсегмент клиентов ${company}: запуск за 10 минут без контракта и в 2–3 раза дешевле.`,
+        softUnderbelly: defaultUnderbelly,
+        engine: engineLabel,
+      };
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const locale = normalizeLocale(body?.locale);
     const company = String(body?.company || "").trim();
     const modelName = String(body?.modelName || "").trim();
 
     if (!company) {
-      return NextResponse.json({ error: "Не указана компания-эталон." }, { status: 400 });
+      return NextResponse.json(
+        { error: locale === "en" ? "Benchmark company is required." : "Не указана компания-эталон." },
+        { status: 400 }
+      );
     }
 
     const [hnThreads, redditThreads] = await Promise.all([
@@ -249,7 +294,7 @@ export async function POST(req: NextRequest) {
       .sort((a, b) => (b.comments + b.points) - (a.comments + a.points))
       .slice(0, 6);
 
-    const summary = await summarizePainWithLLM(company, modelName, merged);
+    const summary = await summarizePainWithLLM(company, modelName, merged, locale);
 
     return NextResponse.json({
       company,

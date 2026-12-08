@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { normalizeLocale } from "@/lib/i18n-shared";
 import { discoverBatchFromWeb } from "@/lib/liveEngine";
 import { checkAdminTokenIfConfigured, consumeRateLimit, getRequestClientIp } from "@/lib/rate-limit";
 import {
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+    const locale = normalizeLocale(body?.locale);
     const sector = String(body?.sector || "b2b_saas");
     const clientExcludes = Array.isArray(body?.excludeNames)
       ? body.excludeNames.map((x: unknown) => String(x))
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest) {
     const serverNames = snapshot.allModels.map((m) => m.exampleCompany);
     const excludeNames = Array.from(new Set([...serverNames, ...clientExcludes]));
 
-    const result = await discoverBatchFromWeb(sector, excludeNames);
+    const result = await discoverBatchFromWeb(sector, excludeNames, locale);
     if (result.cards.length > 0) {
       await saveStoredModels(result.cards);
     }
