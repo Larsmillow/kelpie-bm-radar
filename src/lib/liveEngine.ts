@@ -675,9 +675,11 @@ function sanitizeCard(
       k5Crit.note = `Подтверждён ($300M+): ${k5Crit.note}`;
     }
   } else if (isValidAnalog) {
+    k5Crit.passed = true;
     k5Crit.confidence = Math.min(80, Math.max(72, k5Crit.confidence));
     k5Crit.note = `Подтверждён по аналогу (${analogName}, ${analogVal}): сама компания на ранней стадии, бизнес-модель подтверждена эталоном $300M+.`;
   } else {
+    k5Crit.passed = false;
     k5Crit.confidence = Math.min(k5Crit.confidence, 62);
     k5Crit.note = K5_UNVERIFIED_NOTE;
   }
