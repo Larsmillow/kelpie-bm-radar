@@ -101,6 +101,7 @@ export default function KaiAssistantWidget({
   onOpenModel,
 }: Props) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [perspective, setPerspective] = useState<KaiPerspective>("skeptic");
   const [input, setInput] = useState("");
   const [drawerInput, setDrawerInput] = useState("");
@@ -261,9 +262,88 @@ export default function KaiAssistantWidget({
 
   return (
     <>
-      {/* INLINE COMPACT OBSIDIAN CARD IN RIGHT COLUMN */}
-      {inlineMode && (
-        <section className="kai-obsidian-card" aria-label="Кай — AI-партнёр по сделке">
+      {/* COLLAPSIBLE INLINE KAI BAR / EXPANDED PANEL */}
+      {inlineMode && !expanded && (
+        <section className="kai-inline-bar" aria-label="Кай — AI-партнёр по сделке">
+          <div className="kai-inline-lead">
+            <button
+              type="button"
+              className="kai-inline-trigger"
+              onClick={() => setExpanded(true)}
+              aria-expanded={false}
+            >
+              <span className="kai-inline-avatar-wrap">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/images/kai-avatar.jpg?v=3" alt="" className="kai-inline-avatar" />
+                <span className="kai-inline-dot" aria-hidden="true" />
+              </span>
+              <span>Спросить Кая (AI)</span>
+            </button>
+
+            <div className="kai-inline-chips">
+              <button
+                type="button"
+                className="kai-inline-chip"
+                disabled={loading || !targetModel}
+                onClick={() => {
+                  const other = neighborModel?.exampleCompany || "конкурентами";
+                  setExpanded(true);
+                  askKai(
+                    `Сравни ${targetCompany} vs ${other}: кого запускать завтра и почему?`,
+                    "inline"
+                  );
+                }}
+              >
+                vs {neighborModel?.exampleCompany || "Сосед"}
+              </button>
+              <button
+                type="button"
+                className="kai-inline-chip"
+                disabled={loading || !targetModel}
+                onClick={() => {
+                  setExpanded(true);
+                  askKai(
+                    `Главные скрытые риски ${targetCompany} на старте и как их обойти в первую неделю?`,
+                    "inline"
+                  );
+                }}
+              >
+                Риски
+              </button>
+              <button
+                type="button"
+                className="kai-inline-chip"
+                disabled={loading || !targetModel}
+                onClick={() => {
+                  setExpanded(true);
+                  askKai(
+                    `Дай короткий скрипт первых 50 касаний для ${targetCompany}, чтобы взять оплату за 14 дней.`,
+                    "inline"
+                  );
+                }}
+              >
+                Скрипт
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="kai-inline-drawer-btn"
+            onClick={() => setDrawerOpen(true)}
+            title="Развернуть полный чат с Каем"
+            aria-label="Развернуть полный чат с Каем"
+          >
+            ⤢
+          </button>
+        </section>
+      )}
+
+      {inlineMode && expanded && (
+        <section
+          className="kai-obsidian-card kai-obsidian-expanded"
+          aria-label="Кай — AI-партнёр по сделке"
+        >
           <div className="kai-obs-head">
             <div className="kai-obs-id">
               <div className="kai-obs-avatar-wrap">
@@ -277,15 +357,26 @@ export default function KaiAssistantWidget({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="kai-obs-expand"
-              onClick={() => setDrawerOpen(true)}
-              title="Развернуть полный чат с Каем"
-              aria-label="Развернуть чат с Каем"
-            >
-              ⤢
-            </button>
+            <div className="kai-obs-actions">
+              <button
+                type="button"
+                className="kai-obs-collapse"
+                onClick={() => setExpanded(false)}
+                aria-expanded={true}
+                title="Свернуть панель Кая"
+              >
+                Свернуть
+              </button>
+              <button
+                type="button"
+                className="kai-obs-expand"
+                onClick={() => setDrawerOpen(true)}
+                title="Развернуть полный чат с Каем"
+                aria-label="Развернуть чат с Каем"
+              >
+                ⤢
+              </button>
+            </div>
           </div>
 
           <div className="kai-obs-mode-bar" role="tablist" aria-label="Ракурс анализа Кая">

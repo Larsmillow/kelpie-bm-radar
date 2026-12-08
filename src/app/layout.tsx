@@ -19,7 +19,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#F8FAFC" },
-    { media: "(prefers-color-scheme: dark)", color: "#0F172A" },
+    { media: "(prefers-color-scheme: dark)", color: "#090d16" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -49,9 +49,17 @@ export default function RootLayout({
   return (
     <html
       lang="ru"
-      data-theme="light"
+      data-theme="dark"
+      suppressHydrationWarning
       className={`${onest.variable} ${jetbrainsMono.variable}`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("kelpie_radar_theme_v1");document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   );

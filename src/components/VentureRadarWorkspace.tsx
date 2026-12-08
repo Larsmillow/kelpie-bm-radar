@@ -56,7 +56,6 @@ import {
   buildCompactBentoRoute,
   buildCompareDecisionMemo,
   extractTargetCheck,
-  formatShortReject,
 } from "@/lib/launch-playbook";
 
 function getMinCriteriaConfidence(m: EvaluatedModel): number {
@@ -111,6 +110,7 @@ const STORAGE_CUSTOM = "kelpie_radar_custom_v1";
 const STORAGE_SHORTLIST = "kelpie_radar_shortlist_v1";
 const STORAGE_NOTES = "kelpie_radar_notes_v1";
 const STORAGE_REJECTIONS = "kelpie_radar_owner_rejections_v2";
+const STORAGE_THEME = "kelpie_radar_theme_v1";
 
 export default function VentureRadarWorkspace({
   initialModels,
@@ -173,7 +173,8 @@ export default function VentureRadarWorkspace({
   ]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [ownerRejections, setOwnerRejections] = useState<OwnerRejection[]>([]);
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(true);
+  const themeReadyRef = React.useRef(false);
   const [scrolledHeader, setScrolledHeader] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string>("");
 
@@ -201,8 +202,13 @@ export default function VentureRadarWorkspace({
       if (savedNotes) setNotes(JSON.parse(savedNotes));
       const savedRej = localStorage.getItem(STORAGE_REJECTIONS);
       if (savedRej) setOwnerRejections(JSON.parse(savedRej));
+      const savedTheme = localStorage.getItem(STORAGE_THEME);
+      if (savedTheme === "light") setDark(false);
+      else if (savedTheme === "dark") setDark(true);
     } catch {
       // ignore storage errors
+    } finally {
+      themeReadyRef.current = true;
     }
 
     let mounted = true;
@@ -240,6 +246,7 @@ export default function VentureRadarWorkspace({
   }, []);
 
   useEffect(() => {
+    if (!themeReadyRef.current) return;
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   }, [dark]);
 
@@ -461,29 +468,6 @@ export default function VentureRadarWorkspace({
     const pool = active.length ? active : walletFiltered;
     return pool.slice(3, 6);
   }, [walletFiltered]);
-
-  const showcaseRejected = useMemo(() => {
-    if (!rejectedList.length) return [];
-    const preferredOrder = [
-      (m: EvaluatedModel) =>
-        m.exampleCompany.toLowerCase().includes("polymarket") ||
-        m.exampleCompany.toLowerCase().includes("coinbase") ||
-        m.exampleCompany.toLowerCase().includes("robinhood"),
-      (m: EvaluatedModel) =>
-        m.dynamicRejectCodes.includes("К3") && m.exampleCompany.toLowerCase().includes("deel"),
-      (m: EvaluatedModel) => m.dynamicRejectCodes.includes("ГЕО"),
-    ];
-    const picked: EvaluatedModel[] = [];
-    for (const pred of preferredOrder) {
-      const match = rejectedList.find((m) => !picked.includes(m) && pred(m));
-      if (match) picked.push(match);
-    }
-    for (const m of rejectedList) {
-      if (picked.length >= 3) break;
-      if (!picked.includes(m)) picked.push(m);
-    }
-    return picked.slice(0, 3);
-  }, [rejectedList]);
 
   const registryRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -858,7 +842,17 @@ export default function VentureRadarWorkspace({
             <button
               type="button"
               className="btn btn-icon"
-              onClick={() => setDark((d) => !d)}
+              onClick={() => {
+                themeReadyRef.current = true;
+                setDark((d) => {
+                  const next = !d;
+                  try {
+                    localStorage.setItem(STORAGE_THEME, next ? "dark" : "light");
+                  } catch {}
+                  document.documentElement.setAttribute("data-theme", next ? "dark" : "light");
+                  return next;
+                });
+              }}
               title="Переключить тему"
               aria-label="Переключить тему"
             >
@@ -1246,12 +1240,18 @@ export default function VentureRadarWorkspace({
                   </div>
                 ) : (
                   <div className="tri-grid">
-                    {/* COLUMN 1 (~22%): TOP-3 STACK + REGISTRY LINK */}
+                    {/* COLUMN 1 (~340px): COMPACT TOP-3 SELECTOR STACK + REGISTRY LINK */}
                     <div className="tri-col-left">
                       <div className="tri-stack-list">
                         {top3Models.map((m) => {
                           const isActive = m.id === focusedTopModel.id;
                           const isShort = shortlist.includes(m.id);
+                          const tierClass =
+                            m.adjustedProbability90d >= 78
+                              ? "tier-a"
+                              : m.adjustedProbability90d >= 68
+                              ? "tier-b"
+                              : "tier-c";
 
                           return (
                             <div
@@ -1276,10 +1276,7 @@ export default function VentureRadarWorkspace({
                                       </span>
                                       <span className="tri-sel-name">{m.exampleCompany}</span>
                                     </div>
-                                    <div className="tri-sel-meta">
-                                      {localizeSector(m.sector)} ·{" "}
-                                      <span className="mono">{formatValuationShort(m.companyValuation)}</span>
-                                    </div>
+                                    <div className="tri-sel-meta">{localizeSector(m.sector)}</div>
                                   </div>
                                 </div>
 
@@ -1298,15 +1295,15 @@ export default function VentureRadarWorkspace({
                                 </button>
                               </div>
 
-                              <div className="tri-sel-mid">
-                                <p className="tri-sel-essence">{m.name}</p>
-                                <span className="tri-sel-rev-chip mono">
-                                  {extractTargetCheck(m.revenueFormat, m.blueprint90d?.defaultArpuUsd)}
-                                </span>
-                              </div>
-
                               <div className="tri-sel-bottom">
-                                <span className="tri-sel-prob mono">{m.adjustedProbability90d}</span>
+                                <span className="tri-sel-score-group">
+                                  <span className={`tri-sel-prob mono ${tierClass}`}>
+                                    {m.adjustedProbability90d}
+                                  </span>
+                                  <span className={`bento-tier-pill ${tierClass}`}>
+                                    {getModelTier(m.adjustedProbability90d)}
+                                  </span>
+                                </span>
                                 <span className="tri-sel-specs mono">
                                   {m.estimatedDaysRange} · ~${m.minBudgetUsd}
                                 </span>
@@ -1325,7 +1322,7 @@ export default function VentureRadarWorkspace({
                       </button>
                     </div>
 
-                    {/* COLUMN 2 (~50%): FLAGSHIP DEAL WORKSPACE */}
+                    {/* COLUMN 2 (1fr): SPACIOUS FLAGSHIP DEAL WORKSPACE */}
                     <div className="tri-col-center">
                       {(() => {
                         const m = focusedTopModel;
@@ -1337,11 +1334,11 @@ export default function VentureRadarWorkspace({
                         return (
                           <article className="bento-flagship-card">
                             <div className="bento-flag-head">
-                              <div style={{ display: "flex", alignItems: "center", gap: 13, minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                                 <CompanyLogo
                                   domain={m.companyDomain}
                                   company={m.exampleCompany}
-                                  size={46}
+                                  size={44}
                                 />
                                 <div style={{ minWidth: 0 }}>
                                   <div className="bento-flag-title-row">
@@ -1379,30 +1376,30 @@ export default function VentureRadarWorkspace({
 
                             <p className="bento-flag-desc">{m.name}</p>
 
-                            {/* 3 Context Chips from Spec: Выручка · Клиент · Рынок (unclipped) */}
-                            <div className="bento-context-chips">
-                              <span className="bento-ctx-chip">
-                                <strong>Выручка:</strong> {formatRevenueChip(m)}
-                              </span>
-                              <span className="bento-ctx-chip">
-                                <strong>Клиент:</strong> {m.targetCustomer}
-                              </span>
-                              <span className="bento-ctx-chip">
-                                <strong>Рынок:</strong> {m.market}
-                              </span>
+                            {/* Unified Compact Context Block: Выручка · Клиент · Рынок */}
+                            <div className="bento-context-unified">
+                              <div className="bento-ctx-row">
+                                <span className="bento-ctx-k">Выручка</span>
+                                <span className="bento-ctx-v">{formatRevenueChip(m)}</span>
+                              </div>
+                              <div className="bento-ctx-row">
+                                <span className="bento-ctx-k">Клиент</span>
+                                <span className="bento-ctx-v">{m.targetCustomer}</span>
+                              </div>
+                              <div className="bento-ctx-row">
+                                <span className="bento-ctx-k">Рынок</span>
+                                <span className="bento-ctx-v">{m.market}</span>
+                              </div>
                             </div>
 
-                            {/* 4-Column Crisp Metric Strip + Transparency Popover */}
+                            {/* Trust Line + 4-Column Crisp Metric Strip + Transparency Popover */}
                             <div className="bento-metrics-wrap" ref={calcPopoverRef}>
                               <div className="bento-metrics-topbar">
-                                <span className="bento-sec-lbl">
-                                  К5: <strong className="mono">{formatValuationWithYear(m.companyValuation) || "—"}</strong>
+                                <span className="bento-k-badge mono">
+                                  К1–К5: 5/5 · мин. {getMinCriteriaConfidence(m)}% ·{" "}
+                                  {getConfidenceTierShort(getMinCriteriaConfidence(m))}
                                 </span>
                                 <div className="bento-trust-links">
-                                  <span className="bento-k-badge mono">
-                                    К1–К5: 5/5 · мин. {getMinCriteriaConfidence(m)}% ·{" "}
-                                    {getConfidenceTierShort(getMinCriteriaConfidence(m))}
-                                  </span>
                                   {m.companyUrl && (
                                     <a
                                       href={m.companyUrl}
@@ -1557,33 +1554,21 @@ export default function VentureRadarWorkspace({
                               )}
                             </div>
 
-                            {/* 4-Step Horizontal Launch Route */}
-                            <div>
-                              <div className="bento-sec-lbl" style={{ marginBottom: 8 }}>
-                                Мини-маршрут запуска · День 1 → День 90
+                            {/* Compact Strip: Main Risk + Day-14 Stop-cock */}
+                            <div className="bento-risk-stopcock">
+                              <div className="bento-rs-cell risk" title={m.failurePoint}>
+                                <IconAlert size={14} />
+                                <div className="bento-rs-text">
+                                  <span className="bento-risk-title">Главный риск:</span>{" "}
+                                  <span>{trimClean(m.failurePoint, 165)}</span>
+                                </div>
                               </div>
-                              <div className="bento-mini-route">
-                                {miniRoute.map((step, idx) => (
-                                  <div key={idx} className={`bento-route-step ${step.tone || "default"}`}>
-                                    <span className="bento-step-lbl mono">{step.label}</span>
-                                    <span className="bento-step-txt">{step.detail}</span>
-                                  </div>
-                                ))}
+                              <div className="bento-rs-cell stopcock">
+                                <div className="bento-rs-text">
+                                  <span className="bento-stop-title">Стоп-кран (День 14):</span>{" "}
+                                  <span>{miniRoute[2]?.detail || "меньше 2 демо или 3 ответов с 50 касаний"}</span>
+                                </div>
                               </div>
-                            </div>
-
-                            {/* Full Unclipped Bronze-on-Parchment Risk + Falsification Trigger */}
-                            <div className="bento-full-risk">
-                              <IconAlert size={15} />
-                              <div>
-                                <span className="bento-risk-title">Главный риск:</span>{" "}
-                                <span>{m.failurePoint}</span>
-                              </div>
-                            </div>
-
-                            <div className="bento-falsification-box">
-                              <span className="bento-fals-title">Что изменит оценку:</span>{" "}
-                              <span>{getFalsificationTrigger(m)}</span>
                             </div>
 
                             <div className="bento-flag-actions">
@@ -1592,7 +1577,7 @@ export default function VentureRadarWorkspace({
                                 className="btn btn-cobalt bento-launch-btn"
                                 onClick={() => setSelectedId(m.id)}
                               >
-                                Открыть Launch Kit и промпт MVP →
+                                Открыть Launch Kit →
                               </button>
                               <button
                                 type="button"
@@ -1601,81 +1586,34 @@ export default function VentureRadarWorkspace({
                               >
                                 {isComp ? "В сравнении ✓" : "В сравнение"}
                               </button>
+                              <button
+                                type="button"
+                                className="bento-rejected-link"
+                                onClick={() => setActiveTab("rejected")}
+                              >
+                                Отсеяно <span className="mono">{rejectedList.length}</span> моделей → почему
+                              </button>
                             </div>
+
+                            {/* Collapsible Bottom AI Bar: Кай (AI) */}
+                            <KaiAssistantWidget
+                              inlineMode={true}
+                              totalModels={allModels.length}
+                              passedModels={passedRanked}
+                              filteredModels={walletFiltered}
+                              rejectedModels={rejectedList}
+                              focusedModel={focusedTopModel}
+                              neighborModel={neighborTopModel}
+                              activeDrawerModel={selectedModel}
+                              strategyLabel={teamFilter === "sales" ? "Команда + B2B-сейлз" : "1 специалист · Self-Serve"}
+                              budgetLabel={budgetText}
+                              teamLabel={teamText}
+                              daysLabel={daysText}
+                              onOpenModel={(id) => setSelectedId(id)}
+                            />
                           </article>
                         );
                       })()}
-                    </div>
-
-                    {/* COLUMN 3 (~28%): COMPACT OBSIDIAN KAI (~52%) + PORCELAIN SHIELD (~48%) */}
-                    <div className="tri-col-right">
-                      <KaiAssistantWidget
-                        inlineMode={true}
-                        totalModels={allModels.length}
-                        passedModels={passedRanked}
-                        filteredModels={walletFiltered}
-                        rejectedModels={rejectedList}
-                        focusedModel={focusedTopModel}
-                        neighborModel={neighborTopModel}
-                        activeDrawerModel={selectedModel}
-                        strategyLabel={teamFilter === "sales" ? "Команда + B2B-сейлз" : "1 специалист · Self-Serve"}
-                        budgetLabel={budgetText}
-                        teamLabel={teamText}
-                        daysLabel={daysText}
-                        onOpenModel={(id) => setSelectedId(id)}
-                      />
-
-                      <section className="tri-shield-card">
-                        <div className="tri-shield-head">
-                          <span className="tri-shield-title">
-                            Щит отсева · <span className="mono">{rejectedList.length}</span>
-                          </span>
-                          <button
-                            type="button"
-                            className="inline-link-btn"
-                            onClick={() => setActiveTab("rejected")}
-                          >
-                            Все →
-                          </button>
-                        </div>
-
-                        <div className="tri-shield-list">
-                          {showcaseRejected.map((m) => {
-                            const short = formatShortReject(m);
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                className="tri-shield-row"
-                                onClick={() => setSelectedId(m.id)}
-                              >
-                                <span className="tri-shield-left">
-                                  <span className="tri-shield-dot" aria-hidden="true" />
-                                  <span className="tri-shield-name">{short.company}</span>
-                                </span>
-                                <span className="tri-shield-reason">{short.reason}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="tri-shield-footer">
-                          <span className="bento-tg-status">
-                            <span className="bento-tg-dot" aria-hidden="true" />
-                            <span>TG-брифинг · 09:00 МСК</span>
-                          </span>
-                          <button
-                            type="button"
-                            className="inline-link-btn"
-                            onClick={() => {
-                              setActiveTab("audit");
-                              if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
-                            }}
-                          >
-                            Тест →
-                          </button>
-                        </div>
-                      </section>
                     </div>
                   </div>
                 )}
