@@ -636,7 +636,12 @@ function sanitizeCard(
   fallbackSourceDate: string,
   discoverySource: string,
   scaleCheck: ScaleVerificationResult,
-  meta?: { isHeuristicFallback?: boolean; sourceVerifiedHttp?: boolean; pinnedCompanyName?: string }
+  meta?: {
+    isHeuristicFallback?: boolean;
+    sourceVerifiedHttp?: boolean;
+    hasPublicExistence?: boolean;
+    pinnedCompanyName?: string;
+  }
 ): BusinessModelCard {
   const cObj = (raw.criteria || {}) as Record<string, Record<string, unknown>>;
   const mkCrit = (k: string, defNote: string) => ({
@@ -657,8 +662,10 @@ function sanitizeCard(
   const analogName = String(analogObj?.companyName || "").trim();
   const analogVal = String(analogObj?.valuationWithYear || "").trim();
   const targetCompanyLower = resolvedCompanyName.toLowerCase().trim();
+  const hasPublicExistence = meta?.hasPublicExistence ?? true;
   const isValidAnalog =
     !scaleCheck.confirmed300m &&
+    hasPublicExistence &&
     analogName.length >= 2 &&
     !/^(нет|none|null|n\/a|unknown|не найден)/i.test(analogName) &&
     analogName.toLowerCase() !== targetCompanyLower &&
@@ -680,7 +687,7 @@ function sanitizeCard(
     k5Crit.note = `Подтверждён по аналогу (${analogName}, ${analogVal}): сама компания на ранней стадии, бизнес-модель подтверждена эталоном $300M+.`;
   } else {
     k5Crit.passed = false;
-    k5Crit.confidence = Math.min(k5Crit.confidence, 62);
+    k5Crit.confidence = hasPublicExistence ? Math.min(k5Crit.confidence, 62) : 54;
     k5Crit.note = K5_UNVERIFIED_NOTE;
   }
 
@@ -705,11 +712,11 @@ function sanitizeCard(
 
   const sbRaw = (raw.scoreBreakdown || {}) as Record<string, unknown>;
   const scoreBreakdown = {
-    mvpSpeed: Math.max(2, Math.min(25, Number(sbRaw.mvpSpeed) || 18)),
-    timeToFirstDollar: Math.max(2, Math.min(25, Number(sbRaw.timeToFirstDollar) || 18)),
+    mvpSpeed: Math.max(2, Math.min(isValidAnalog ? 20 : 25, Number(sbRaw.mvpSpeed) || 18)),
+    timeToFirstDollar: Math.max(2, Math.min(isValidAnalog ? 20 : 25, Number(sbRaw.timeToFirstDollar) || 18)),
     acquisitionEase: Math.max(2, Math.min(20, Number(sbRaw.acquisitionEase) || 14)),
     lowComplianceFriction: Math.max(0, Math.min(15, Number(sbRaw.lowComplianceFriction) || 12)),
-    entryWindow: Math.max(2, Math.min(15, Number(sbRaw.entryWindow) || 9)),
+    entryWindow: Math.max(2, Math.min(isValidAnalog ? 12 : 15, Number(sbRaw.entryWindow) || 9)),
   };
 
   const baseProbability90d =
@@ -1016,6 +1023,9 @@ export async function scanSingleQuery(
       {
         isHeuristicFallback: false,
         sourceVerifiedHttp: Boolean(siteInfo?.reachable || bestStory?.url || matchedYc || wikiInfo.found),
+        hasPublicExistence: Boolean(
+          siteInfo?.reachable || stories.length > 0 || matchedYc || wikiInfo.found || hnPrefetched
+        ),
         pinnedCompanyName:
           matchedYc?.name ||
           (hnPrefetched ? extractShowHnProductName(hnPrefetched.title) : undefined),

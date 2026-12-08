@@ -164,7 +164,14 @@ export function getBaseModels(): BusinessModelCard[] {
 
 export async function getStoredCustomModels(): Promise<BusinessModelCard[]> {
   const saved = await kvGet<BusinessModelCard[]>(KEY_CUSTOM_MODELS);
-  return Array.isArray(saved) ? saved : [];
+  if (!Array.isArray(saved)) return [];
+  const cleaned = saved.filter(
+    (c) => !/^AcmeMicroNotes/i.test(String(c?.exampleCompany || ""))
+  );
+  if (cleaned.length !== saved.length) {
+    kvSet(KEY_CUSTOM_MODELS, cleaned).catch(() => {});
+  }
+  return cleaned;
 }
 
 export async function saveStoredModels(
