@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { BusinessModelCard, DiscoveryFunnelStats } from "@/types/radar";
 import { IconSearch } from "./Icons";
 import VentureRadarLogo from "./VentureRadarLogo";
+import StyledSelectSheet, { StyledSelectOption } from "./StyledSelectSheet";
 
 interface Props {
   open: boolean;
@@ -24,6 +25,34 @@ const PRESET_EXAMPLES = [
   { label: "Amplitude (Product Analytics SaaS)", query: "Amplitude" },
   { label: "Coinbase (Криптобиржа — тест отсева К4)", query: "Coinbase" },
   { label: "Голосовой диспетчер для стоматологий США", query: "Automated voice receptionist SaaS for US dental clinics" },
+];
+
+const BATCH_SECTOR_OPTIONS: StyledSelectOption[] = [
+  {
+    value: "b2b_saas",
+    title: "B2B SaaS и продажи",
+    subtitle: "Операционная автоматизация, CRM и сервис для бизнеса",
+  },
+  {
+    value: "devtools",
+    title: "Developer Tools и данные",
+    subtitle: "Инфраструктура разработчиков, аналитика и API-продукты",
+  },
+  {
+    value: "fintech_trap",
+    title: "Fintech & Payments (тест К1/К3)",
+    subtitle: "Стресс-тест отсева кастодиалки, кредитов и лицензий",
+  },
+  {
+    value: "health_trap",
+    title: "Healthtech & Bio (тест К1)",
+    subtitle: "Стресс-тест медицинских ограничений и рецептурности",
+  },
+  {
+    value: "all",
+    title: "Все глобальные сектора",
+    subtitle: "Широкая выборка YC и Show HN (рынки СНГ исключены)",
+  },
 ];
 
 export default function LiveScannerModal({
@@ -239,18 +268,15 @@ export default function LiveScannerModal({
                 Целевой сектор для авто-поиска:
               </label>
               <div className="scan-form-row">
-                <select
-                  className="select-ctrl"
+                <StyledSelectSheet
                   value={sector}
-                  onChange={(e) => setSector(e.target.value)}
+                  onChange={(val) => setSector(val)}
+                  sheetTitle="Целевой сектор для авто-поиска"
+                  ariaLabel="Целевой сектор для авто-поиска"
                   disabled={loading}
-                >
-                  <option value="b2b_saas">B2B SaaS, продажи и операционная автоматизация</option>
-                  <option value="devtools">Developer Tools, аналитика и инфраструктура данных</option>
-                  <option value="fintech_trap">Fintech & Payments (стресс-тест отсева по К1 и К3)</option>
-                  <option value="health_trap">Healthtech & Bio (стресс-тест лицензий по К1)</option>
-                  <option value="all">Все глобальные сектора (кроме СНГ)</option>
-                </select>
+                  fullWidth={true}
+                  options={BATCH_SECTOR_OPTIONS}
+                />
                 <button
                   type="button"
                   className="btn btn-cobalt scan-submit-btn"

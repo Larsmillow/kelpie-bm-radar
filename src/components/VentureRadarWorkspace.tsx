@@ -38,6 +38,8 @@ import CompanyLogo from "./CompanyLogo";
 import VentureRadarLogo from "./VentureRadarLogo";
 import KaiAssistantWidget from "./KaiAssistantWidget";
 import RadarCapitalCanvas from "./RadarCapitalCanvas";
+import CompareModelPicker from "./CompareModelPicker";
+import StyledSelectSheet, { StyledSelectOption } from "./StyledSelectSheet";
 import {
   AI_VERDICT_BADGE,
   HEURISTIC_DISCLAIMER,
@@ -133,7 +135,9 @@ export default function VentureRadarWorkspace({
   const filterBarRef = React.useRef<HTMLDivElement | null>(null);
 
   // Registry Sorting & Search (only used in Registry mode)
-  const [sortMode, setSortMode] = useState<"top_desc" | "tz_asc" | "capital_light">("top_desc");
+  const [sortMode, setSortMode] = useState<
+    "top_desc" | "tz_asc" | "capital_light" | "fast_first_dollar"
+  >("top_desc");
   const [search, setSearch] = useState("");
 
   const [activeTab, setActiveTab] = useState<"passed" | "rejected" | "compare" | "audit">("passed");
@@ -494,6 +498,13 @@ export default function VentureRadarWorkspace({
     if (sortMode === "capital_light") {
       return [...base].sort((a, b) => {
         if (a.minBudgetUsd !== b.minBudgetUsd) return a.minBudgetUsd - b.minBudgetUsd;
+        return b.adjustedProbability90d - a.adjustedProbability90d;
+      });
+    }
+    if (sortMode === "fast_first_dollar") {
+      return [...base].sort((a, b) => {
+        if (a.estimatedDaysMin !== b.estimatedDaysMin) return a.estimatedDaysMin - b.estimatedDaysMin;
+        if (a.estimatedDaysMax !== b.estimatedDaysMax) return a.estimatedDaysMax - b.estimatedDaysMax;
         return b.adjustedProbability90d - a.adjustedProbability90d;
       });
     }
@@ -1725,16 +1736,37 @@ export default function VentureRadarWorkspace({
                     />
                   </div>
 
-                  <select
-                    className="select-ctrl"
+                  <StyledSelectSheet
                     value={sortMode}
-                    onChange={(e) => setSortMode(e.target.value as typeof sortMode)}
-                    aria-label="Порядок рейтинга"
-                  >
-                    <option value="top_desc">От сильных к слабым (№ 1 → № {passedRanked.length})</option>
-                    <option value="tz_asc">От слабых к сильным (по ТЗ: № {passedRanked.length} → № 1)</option>
-                    <option value="capital_light">Мин. бюджет старта</option>
-                  </select>
+                    onChange={(val) => setSortMode(val)}
+                    sheetTitle="Сортировка реестра"
+                    ariaLabel="Порядок рейтинга"
+                    showSortIcon={true}
+                    options={
+                      [
+                        {
+                          value: "top_desc",
+                          title: "От сильных к слабым",
+                          subtitle: `Сначала лидеры по индексу запуска за 90 дней (№ 1 → № ${passedRanked.length})`,
+                        },
+                        {
+                          value: "tz_asc",
+                          title: "От слабых к сильным (по ТЗ)",
+                          subtitle: `Возрастающий порядок рейтинга согласно ТЗ (№ ${passedRanked.length} → № 1)`,
+                        },
+                        {
+                          value: "capital_light",
+                          title: "Мин. бюджет старта",
+                          subtitle: "Сначала модели с самыми низкими затратами на тест",
+                        },
+                        {
+                          value: "fast_first_dollar",
+                          title: "Быстрая 1-я оплата",
+                          subtitle: "Сначала модели с минимальным сроком до первых денег",
+                        },
+                      ] as StyledSelectOption<typeof sortMode>[]
+                    }
+                  />
                 </div>
 
                 <div className="deal-list-card">
@@ -2040,23 +2072,12 @@ export default function VentureRadarWorkspace({
                     Отбирайте модели через «Колоду» или добавляйте вручную ниже.
                   </div>
                 </div>
-                {availableToCompare.length > 0 && (
-                  <select
-                    className="select-ctrl"
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) toggleCompare(e.target.value);
-                    }}
-                    aria-label="Добавить модель в сравнение"
-                  >
-                    <option value="">+ Добавить модель...</option>
-                    {availableToCompare.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        № {m.rankFromTop} {m.exampleCompany} ({m.adjustedProbability90d}/100)
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <CompareModelPicker
+                  availableModels={availableToCompare}
+                  selectedCount={compareModels.length}
+                  maxCount={4}
+                  onSelectModel={(id) => toggleCompare(id)}
+                />
               </div>
 
               {compareModels.length === 0 ? (
