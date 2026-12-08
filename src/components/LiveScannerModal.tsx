@@ -109,11 +109,17 @@ export default function LiveScannerModal({
     <div className="backdrop backdrop-center" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="scan-modal-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 600, fontSize: 15, letterSpacing: "-0.015em", minWidth: 0 }}>
+          <div className="scan-modal-title-wrap">
             <VentureRadarLogo size={24} />
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>Сканер бизнес-моделей</span>
+            <span className="scan-modal-title">Сканер бизнес-моделей</span>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onClose} disabled={loading}>
+          <button
+            type="button"
+            className="btn btn-sm scan-modal-close"
+            onClick={onClose}
+            disabled={loading}
+            aria-label="Закрыть"
+          >
             Закрыть
           </button>
         </div>
@@ -165,7 +171,7 @@ export default function LiveScannerModal({
                 </button>
               </div>
 
-              <div style={{ marginBottom: 10 }}>
+              <div style={{ marginBottom: 10, minWidth: 0, maxWidth: "100%" }}>
                 <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginBottom: 8 }}>
                   Быстрые контрольные примеры:
                 </div>
@@ -221,13 +227,13 @@ export default function LiveScannerModal({
           )}
 
           {error && (
-            <div style={{ padding: "9px 12px", borderRadius: 6, background: "var(--fail-soft)", border: "1px solid var(--fail-border)", color: "var(--fail)", fontSize: 12.5, marginTop: 10 }}>
+            <div style={{ padding: "9px 12px", borderRadius: 6, background: "var(--fail-soft)", border: "1px solid var(--fail-border)", color: "var(--fail)", fontSize: 12.5, marginTop: 10, overflowWrap: "anywhere" }}>
               {error}
             </div>
           )}
 
           {logs.length > 0 && (
-            <div className="mono" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 6, background: "var(--surface-alt)", border: "1px solid var(--border)", fontSize: 11.5, color: "var(--ink-secondary)" }}>
+            <div className="mono" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 6, background: "var(--surface-alt)", border: "1px solid var(--border)", fontSize: 11.5, color: "var(--ink-secondary)", overflowWrap: "anywhere" }}>
               {logs.map((l, idx) => (
                 <div key={idx} style={{ marginBottom: idx < logs.length - 1 ? 4 : 0 }}>
                   {l}

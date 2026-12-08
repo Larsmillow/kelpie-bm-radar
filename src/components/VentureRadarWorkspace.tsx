@@ -84,10 +84,13 @@ interface Props {
   initialModels: BusinessModelCard[];
 }
 
-type WalletBudget = "any" | "1000" | "2000" | "3000";
 type WalletTeam = "all" | "solo" | "sales";
-type WalletDays = 40 | 60 | 90;
 type PassedViewMode = "top3" | "orbit" | "deck" | "registry";
+type FilterPopoverKey = "budget" | "days" | "team" | null;
+
+function formatUsdCountLabel(val: number): string {
+  return `$${val.toLocaleString("ru-RU").replace(/\u00a0/g, " ")}`;
+}
 
 const STORAGE_CUSTOM = "kelpie_radar_custom_v1";
 const STORAGE_SHORTLIST = "kelpie_radar_shortlist_v1";
@@ -98,10 +101,16 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
   const [customModels, setCustomModels] = useState<BusinessModelCard[]>([]);
 
   // Unified Wallet Control Bar Constraints
-  const [budgetLimit, setBudgetLimit] = useState<WalletBudget>("any");
+  const [budgetMaxUsd, setBudgetMaxUsd] = useState<number | null>(null);
   const [teamFilter, setTeamFilter] = useState<WalletTeam>("all");
-  const [maxDays, setMaxDays] = useState<WalletDays>(90);
+  const [maxDays, setMaxDays] = useState<number>(90);
   const [passedView, setPassedView] = useState<PassedViewMode>("top3");
+
+  // Universal Filter Popovers & Custom Numeric Inputs
+  const [openFilter, setOpenFilter] = useState<FilterPopoverKey>(null);
+  const [customBudgetInput, setCustomBudgetInput] = useState<string>("");
+  const [customDaysInput, setCustomDaysInput] = useState<string>("");
+  const filterBarRef = React.useRef<HTMLDivElement | null>(null);
 
   // Registry Sorting & Search (only used in Registry mode)
   const [sortMode, setSortMode] = useState<"top_desc" | "tz_asc" | "capital_light">("top_desc");
@@ -179,6 +188,24 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     };
   }, [calcPopoverOpen]);
 
+  useEffect(() => {
+    if (!openFilter) return;
+    const onDown = (e: MouseEvent) => {
+      if (filterBarRef.current && !filterBarRef.current.contains(e.target as Node)) {
+        setOpenFilter(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenFilter(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openFilter]);
+
   // Deep links from Telegram digest buttons: ?model=<id>, ?m=<rank>, ?view=map, ?tab=audit
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -239,10 +266,37 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     [allModels, effectiveStrategy, ownerRejections]
   );
 
+  const salesStrategyEvaluated = useMemo(
+    () =>
+      evaluatePortfolio(
+        allModels,
+        {
+          ...DEFAULT_STRATEGY,
+          teamSetup: "b2b_outbound_team",
+          sortDirection: "strong_to_weak",
+        },
+        ownerRejections
+      ).passedRanked,
+    [allModels, ownerRejections]
+  );
+
+  const soloStrategyEvaluated = useMemo(
+    () =>
+      evaluatePortfolio(
+        allModels,
+        {
+          ...DEFAULT_STRATEGY,
+          teamSetup: "solo_self_serve",
+          sortDirection: "strong_to_weak",
+        },
+        ownerRejections
+      ).passedRanked,
+    [allModels, ownerRejections]
+  );
+
   // Filter strictly according to the 3 Wallet Constraints (Budget, Team, First Pay Days)
   const walletFiltered = useMemo(() => {
-    const maxUsd =
-      budgetLimit === "1000" ? 1000 : budgetLimit === "2000" ? 2000 : budgetLimit === "3000" ? 3000 : Infinity;
+    const maxUsd = budgetMaxUsd ?? Infinity;
 
     return passedRanked.filter((m) => {
       if (m.minBudgetUsd > maxUsd) return false;
@@ -251,7 +305,51 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       if (m.estimatedDaysToFirstPay > maxDays) return false;
       return true;
     });
-  }, [passedRanked, budgetLimit, teamFilter, maxDays]);
+  }, [passedRanked, budgetMaxUsd, teamFilter, maxDays]);
+
+  const filterOptionCounts = useMemo(() => {
+    const matchesTeam = (m: EvaluatedModel) => {
+      if (teamFilter === "solo") return m.teamFitLabel === "Соло";
+      if (teamFilter === "sales") return m.teamFitLabel === "B2B-сейлз";
+      return true;
+    };
+    const matchesBudget = (m: EvaluatedModel) =>
+      budgetMaxUsd === null ? true : m.minBudgetUsd <= budgetMaxUsd;
+    const matchesDays = (m: EvaluatedModel) => m.estimatedDaysToFirstPay <= maxDays;
+
+    const countBudget = (cap: number | null) =>
+      passedRanked.filter(
+        (m) => (cap === null || m.minBudgetUsd <= cap) && matchesTeam(m) && matchesDays(m)
+      ).length;
+
+    const countDays = (daysCap: number) =>
+      passedRanked.filter(
+        (m) => m.estimatedDaysToFirstPay <= daysCap && matchesTeam(m) && matchesBudget(m)
+      ).length;
+
+    return {
+      budget: {
+        any: countBudget(null),
+        1000: countBudget(1000),
+        2000: countBudget(2000),
+        3000: countBudget(3000),
+      },
+      days: {
+        90: countDays(90),
+        40: countDays(40),
+        60: countDays(60),
+      },
+      team: {
+        all: soloStrategyEvaluated.filter((m) => matchesBudget(m) && matchesDays(m)).length,
+        solo: soloStrategyEvaluated.filter(
+          (m) => m.teamFitLabel === "Соло" && matchesBudget(m) && matchesDays(m)
+        ).length,
+        sales: salesStrategyEvaluated.filter(
+          (m) => m.teamFitLabel === "B2B-сейлз" && matchesBudget(m) && matchesDays(m)
+        ).length,
+      },
+    };
+  }, [passedRanked, soloStrategyEvaluated, salesStrategyEvaluated, budgetMaxUsd, teamFilter, maxDays]);
 
   const matchingIdSet = useMemo(() => new Set(walletFiltered.map((m) => m.id)), [walletFiltered]);
 
@@ -425,9 +523,40 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
   }
 
   function resetWalletFilters() {
-    setBudgetLimit("any");
+    setBudgetMaxUsd(null);
     setTeamFilter("all");
     setMaxDays(90);
+    setCustomBudgetInput("");
+    setCustomDaysInput("");
+    setOpenFilter(null);
+  }
+
+  function toggleFilterMenu(key: Exclude<FilterPopoverKey, null>) {
+    setOpenFilter((prev) => {
+      const next = prev === key ? null : key;
+      if (next === "budget") {
+        setCustomBudgetInput(budgetMaxUsd !== null ? String(budgetMaxUsd) : "");
+      } else if (next === "days") {
+        setCustomDaysInput(maxDays !== 90 ? String(maxDays) : "");
+      }
+      return next;
+    });
+  }
+
+  function applyCustomBudget(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const parsed = Math.round(Number(customBudgetInput.replace(/[^\d]/g, "")));
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setBudgetMaxUsd(parsed);
+    setOpenFilter(null);
+  }
+
+  function applyCustomDays(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const parsed = Math.round(Number(customDaysInput.replace(/[^\d]/g, "")));
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setMaxDays(parsed);
+    setOpenFilter(null);
   }
 
   function handleAddScannedCards(cards: BusinessModelCard[], openFirst = true) {
@@ -526,17 +655,13 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
     [passedRanked, compareIds]
   );
 
+  const hasActiveFilters = budgetMaxUsd !== null || teamFilter !== "all" || maxDays !== 90;
+
   const budgetText =
-    budgetLimit === "any"
-      ? "Любой бюджет"
-      : budgetLimit === "1000"
-      ? "до $1k"
-      : budgetLimit === "2000"
-      ? "до $2k"
-      : "до $3k+";
+    budgetMaxUsd === null ? "Любой бюджет" : `до ${formatUsdCountLabel(budgetMaxUsd)}`;
   const teamText =
     teamFilter === "all" ? "Любая команда" : teamFilter === "solo" ? "Соло" : "+ B2B-сейлз";
-  const daysText = maxDays === 90 ? "Все (до 90 дн.)" : `до ${maxDays} дн.`;
+  const daysText = maxDays === 90 ? "до 90 дн." : `до ${maxDays} дн.`;
 
   return (
     <>
@@ -546,36 +671,48 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
       {/* CENTERED ANIMATED BRAND HEADER (True MacOS/Linear Glass on Scroll) */}
       <header className={`app-header no-print ${scrolledHeader ? "scrolled" : ""}`}>
         <div className="app-header-inner">
-          <nav className="header-nav" aria-label="Разделы">
+          <div className="header-left-slot">
+            <nav className="header-nav" aria-label="Разделы">
+              <button
+                type="button"
+                className={`nav-pill ${activeTab === "passed" ? "active" : ""}`}
+                onClick={() => setActiveTab("passed")}
+              >
+                Запуск <span className="nav-count">{passedRanked.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${activeTab === "rejected" ? "active" : ""}`}
+                onClick={() => setActiveTab("rejected")}
+              >
+                Отсев <span className="nav-count">{rejectedList.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${activeTab === "compare" ? "active" : ""}`}
+                onClick={() => setActiveTab("compare")}
+              >
+                Сравнение <span className="nav-count">{compareModels.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${activeTab === "audit" ? "active" : ""}`}
+                onClick={() => setActiveTab("audit")}
+              >
+                Система
+              </button>
+            </nav>
+
             <button
               type="button"
-              className={`nav-pill ${activeTab === "passed" ? "active" : ""}`}
-              onClick={() => setActiveTab("passed")}
+              className="btn btn-icon show-mobile-flex"
+              onClick={exportCsv}
+              title="Экспорт CSV (Excel)"
+              aria-label="Экспорт CSV (Excel)"
             >
-              Запуск <span className="nav-count">{passedRanked.length}</span>
+              <IconDownload size={15} />
             </button>
-            <button
-              type="button"
-              className={`nav-pill ${activeTab === "rejected" ? "active" : ""}`}
-              onClick={() => setActiveTab("rejected")}
-            >
-              Отсев <span className="nav-count">{rejectedList.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-pill ${activeTab === "compare" ? "active" : ""}`}
-              onClick={() => setActiveTab("compare")}
-            >
-              Сравнение <span className="nav-count">{compareModels.length}</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-pill ${activeTab === "audit" ? "active" : ""}`}
-              onClick={() => setActiveTab("audit")}
-            >
-              Система
-            </button>
-          </nav>
+          </div>
 
           <button
             type="button"
@@ -596,11 +733,16 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
           </button>
 
           <div className="header-actions">
-            <button type="button" className="btn btn-primary" onClick={() => setScannerOpen(true)}>
-              <IconPlus size={14} /> <span className="hide-mobile">Сканировать</span>
-              <span className="show-mobile-inline">Скан</span>
+            <button type="button" className="btn btn-primary hide-mobile" onClick={() => setScannerOpen(true)}>
+              <IconPlus size={14} /> <span>Сканировать</span>
             </button>
-            <button type="button" className="btn btn-icon" onClick={exportCsv} title="Экспорт CSV (Excel)">
+            <button
+              type="button"
+              className="btn btn-icon hide-mobile"
+              onClick={exportCsv}
+              title="Экспорт CSV (Excel)"
+              aria-label="Экспорт CSV (Excel)"
+            >
               <IconDownload size={14} />
             </button>
             <button
@@ -608,6 +750,7 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
               className="btn btn-icon"
               onClick={() => setDark((d) => !d)}
               title="Переключить тему"
+              aria-label="Переключить тему"
             >
               {dark ? <IconSun size={14} /> : <IconMoon size={14} />}
             </button>
@@ -634,75 +777,9 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
            ============================================================ */}
         {activeTab === "passed" && (
           <>
-            {/* 1. UNIFIED WALLET CONTROL BAR + 4-VIEW SWITCHER */}
-            <section className="wallet-bar no-print" aria-label="Пульт ограничений запуска">
-              <div className="wallet-groups">
-                {/* Constraint 1: Budget */}
-                <div className="wallet-ctrl">
-                  <span className="wallet-ctrl-lbl">Бюджет</span>
-                  <div className="mini-seg">
-                    {(
-                      [
-                        ["any", "Любой"],
-                        ["1000", "до $1k"],
-                        ["2000", "до $2k"],
-                        ["3000", "до $3k+"],
-                      ] as const
-                    ).map(([val, lbl]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        className={`mini-seg-btn ${budgetLimit === val ? "active" : ""}`}
-                        onClick={() => setBudgetLimit(val)}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Constraint 2: Team */}
-                <div className="wallet-ctrl">
-                  <span className="wallet-ctrl-lbl">Команда</span>
-                  <div className="mini-seg">
-                    {(
-                      [
-                        ["all", "Все"],
-                        ["solo", "Соло"],
-                        ["sales", "+ B2B-сейлз"],
-                      ] as const
-                    ).map(([val, lbl]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        className={`mini-seg-btn ${teamFilter === val ? "active" : ""}`}
-                        onClick={() => setTeamFilter(val)}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Constraint 3: First Payment Window */}
-                <div className="wallet-ctrl">
-                  <span className="wallet-ctrl-lbl">1-я оплата</span>
-                  <div className="mini-seg">
-                    {([40, 60, 90] as const).map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`mini-seg-btn ${maxDays === d ? "active" : ""}`}
-                        onClick={() => setMaxDays(d)}
-                      >
-                        {d === 90 ? "Все (до 90 дн.)" : `до ${d} дн.`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="wallet-right">
+            {/* 1. UNIFIED TOOLBAR: VIEW MODES (LEFT/TOP) + FILTER DROPDOWNS WITH CUSTOM INPUT (RIGHT/BOTTOM) */}
+            <section className="wallet-bar no-print" ref={filterBarRef} aria-label="Режимы просмотра и фильтры запуска">
+              <div className="wallet-views-slot">
                 <div className="apple-view-pill" role="tablist" aria-label="Вид рабочей области">
                   {(
                     [
@@ -725,6 +802,293 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                   ))}
                 </div>
               </div>
+
+              {openFilter && (
+                <div
+                  className="filter-mob-backdrop"
+                  onClick={() => setOpenFilter(null)}
+                  aria-hidden="true"
+                />
+              )}
+
+              <div className="wallet-filters-slot">
+                {/* FILTER 1: BUDGET */}
+                <div className="filter-pill-anchor">
+                  <div className={`filter-pill-shell ${budgetMaxUsd !== null ? "active" : ""} ${openFilter === "budget" ? "open" : ""}`}>
+                    <button
+                      type="button"
+                      className="filter-pill-trigger"
+                      aria-expanded={openFilter === "budget"}
+                      onClick={() => toggleFilterMenu("budget")}
+                    >
+                      <span className="filter-pill-lbl">
+                        Бюджет<span className="filter-pill-sep" aria-hidden="true">:</span>
+                      </span>
+                      <span className="filter-pill-val">
+                        {budgetMaxUsd !== null ? `до ${formatUsdCountLabel(budgetMaxUsd)}` : "Любой"}
+                      </span>
+                      {budgetMaxUsd === null && <span className="filter-pill-caret" aria-hidden="true">▾</span>}
+                    </button>
+                    {budgetMaxUsd !== null && (
+                      <button
+                        type="button"
+                        className="filter-pill-clear"
+                        aria-label="Сбросить фильтр бюджета"
+                        title="Сбросить бюджет"
+                        onClick={() => setBudgetMaxUsd(null)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+
+                  {openFilter === "budget" && (
+                    <div className="filter-popover" role="dialog" aria-label="Фильтр бюджета">
+                      <div className="filter-popover-head">
+                        <span>Бюджет запуска</span>
+                        <button
+                          type="button"
+                          className="filter-popover-close"
+                          aria-label="Закрыть меню бюджета"
+                          onClick={() => setOpenFilter(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="filter-options-list">
+                        {(
+                          [
+                            [null, "Любой", filterOptionCounts.budget.any],
+                            [1000, "до $1 000", filterOptionCounts.budget[1000]],
+                            [2000, "до $2 000", filterOptionCounts.budget[2000]],
+                            [3000, "до $3 000", filterOptionCounts.budget[3000]],
+                          ] as const
+                        ).map(([cap, label, count]) => (
+                          <button
+                            key={String(cap)}
+                            type="button"
+                            className={`filter-option-btn ${budgetMaxUsd === cap ? "active" : ""}`}
+                            onClick={() => {
+                              setBudgetMaxUsd(cap);
+                              setOpenFilter(null);
+                            }}
+                          >
+                            <span>{label}</span>
+                            <span className="filter-option-count mono">{count}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <form className="filter-custom-form" onSubmit={applyCustomBudget}>
+                        <label htmlFor="custom-budget-input" className="filter-custom-lbl">
+                          Свой бюджет: до $
+                        </label>
+                        <div className="filter-custom-row">
+                          <div className="filter-custom-input-wrap">
+                            <span className="filter-custom-prefix mono">$</span>
+                            <input
+                              id="custom-budget-input"
+                              type="number"
+                              inputMode="numeric"
+                              min={100}
+                              max={50000}
+                              step={50}
+                              className="filter-custom-input mono"
+                              placeholder="1500"
+                              value={customBudgetInput}
+                              onChange={(e) => setCustomBudgetInput(e.target.value)}
+                              autoFocus
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            className="btn btn-cobalt btn-sm filter-custom-apply"
+                            disabled={!customBudgetInput.trim()}
+                          >
+                            Применить
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
+                </div>
+
+                {/* FILTER 2: FIRST PAYMENT DAYS */}
+                <div className="filter-pill-anchor">
+                  <div className={`filter-pill-shell ${maxDays !== 90 ? "active" : ""} ${openFilter === "days" ? "open" : ""}`}>
+                    <button
+                      type="button"
+                      className="filter-pill-trigger"
+                      aria-expanded={openFilter === "days"}
+                      onClick={() => toggleFilterMenu("days")}
+                    >
+                      <span className="filter-pill-lbl">
+                        {maxDays !== 90 ? "Срок" : "1-я оплата"}
+                        <span className="filter-pill-sep" aria-hidden="true">:</span>
+                      </span>
+                      <span className="filter-pill-val">до {maxDays} дн.</span>
+                      {maxDays === 90 && <span className="filter-pill-caret" aria-hidden="true">▾</span>}
+                    </button>
+                    {maxDays !== 90 && (
+                      <button
+                        type="button"
+                        className="filter-pill-clear"
+                        aria-label="Сбросить фильтр срока первой оплаты"
+                        title="Сбросить срок"
+                        onClick={() => setMaxDays(90)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+
+                  {openFilter === "days" && (
+                    <div className="filter-popover" role="dialog" aria-label="Фильтр срока первой оплаты">
+                      <div className="filter-popover-head">
+                        <span>Окно 1-й оплаты</span>
+                        <button
+                          type="button"
+                          className="filter-popover-close"
+                          aria-label="Закрыть меню срока"
+                          onClick={() => setOpenFilter(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="filter-options-list">
+                        {(
+                          [
+                            [90, "Все (до 90 дн.)", filterOptionCounts.days[90]],
+                            [40, "до 40 дн.", filterOptionCounts.days[40]],
+                            [60, "до 60 дн.", filterOptionCounts.days[60]],
+                          ] as const
+                        ).map(([daysCap, label, count]) => (
+                          <button
+                            key={daysCap}
+                            type="button"
+                            className={`filter-option-btn ${maxDays === daysCap ? "active" : ""}`}
+                            onClick={() => {
+                              setMaxDays(daysCap);
+                              setOpenFilter(null);
+                            }}
+                          >
+                            <span>{label}</span>
+                            <span className="filter-option-count mono">{count}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <form className="filter-custom-form" onSubmit={applyCustomDays}>
+                        <label htmlFor="custom-days-input" className="filter-custom-lbl">
+                          Свой срок: до дн.
+                        </label>
+                        <div className="filter-custom-row">
+                          <div className="filter-custom-input-wrap">
+                            <input
+                              id="custom-days-input"
+                              type="number"
+                              inputMode="numeric"
+                              min={7}
+                              max={180}
+                              step={1}
+                              className="filter-custom-input mono"
+                              placeholder="35"
+                              value={customDaysInput}
+                              onChange={(e) => setCustomDaysInput(e.target.value)}
+                              autoFocus
+                            />
+                            <span className="filter-custom-suffix">дн.</span>
+                          </div>
+                          <button
+                            type="submit"
+                            className="btn btn-cobalt btn-sm filter-custom-apply"
+                            disabled={!customDaysInput.trim()}
+                          >
+                            Применить
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
+                </div>
+
+                {/* FILTER 3: TEAM */}
+                <div className="filter-pill-anchor">
+                  <div className={`filter-pill-shell ${teamFilter !== "all" ? "active" : ""} ${openFilter === "team" ? "open" : ""}`}>
+                    <button
+                      type="button"
+                      className="filter-pill-trigger"
+                      aria-expanded={openFilter === "team"}
+                      onClick={() => toggleFilterMenu("team")}
+                    >
+                      <span className="filter-pill-lbl">
+                        Команда<span className="filter-pill-sep" aria-hidden="true">:</span>
+                      </span>
+                      <span className="filter-pill-val">
+                        {teamFilter === "all" ? "Все" : teamFilter === "solo" ? "Соло" : "+ B2B-сейлз"}
+                      </span>
+                      {teamFilter === "all" && <span className="filter-pill-caret" aria-hidden="true">▾</span>}
+                    </button>
+                    {teamFilter !== "all" && (
+                      <button
+                        type="button"
+                        className="filter-pill-clear"
+                        aria-label="Сбросить фильтр команды"
+                        title="Сбросить команду"
+                        onClick={() => setTeamFilter("all")}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+
+                  {openFilter === "team" && (
+                    <div className="filter-popover" role="dialog" aria-label="Фильтр команды">
+                      <div className="filter-popover-head">
+                        <span>Формат команды</span>
+                        <button
+                          type="button"
+                          className="filter-popover-close"
+                          aria-label="Закрыть меню команды"
+                          onClick={() => setOpenFilter(null)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="filter-options-list">
+                        {(
+                          [
+                            ["all", "Все", filterOptionCounts.team.all],
+                            ["solo", "Соло (1 чел.)", filterOptionCounts.team.solo],
+                            ["sales", "+ B2B-сейлз", filterOptionCounts.team.sales],
+                          ] as const
+                        ).map(([val, label, count]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            className={`filter-option-btn ${teamFilter === val ? "active" : ""}`}
+                            onClick={() => {
+                              setTeamFilter(val);
+                              setOpenFilter(null);
+                            }}
+                          >
+                            <span>{label}</span>
+                            <span className="filter-option-count mono">{count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    className="filter-reset-all-btn hide-mobile"
+                    onClick={resetWalletFilters}
+                  >
+                    Сбросить всё
+                  </button>
+                )}
+              </div>
             </section>
 
             <div className="wallet-status-line no-print">
@@ -739,9 +1103,9 @@ export default function VentureRadarWorkspace({ initialModels }: Props) {
                   {rejectedList.length} отсеяно щитом
                 </button>
               </span>
-              {(budgetLimit !== "any" || teamFilter !== "all" || maxDays !== 90) && (
+              {hasActiveFilters && (
                 <button type="button" className="inline-link-btn" onClick={resetWalletFilters}>
-                  Сбросить фильтр
+                  Сбросить всё
                 </button>
               )}
             </div>

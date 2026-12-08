@@ -15,13 +15,15 @@ interface OrbitSignal {
   tint: "primary" | "secondary";
 }
 
-interface FallingPair {
+interface VentureMarkerStream {
   xFraction: number;
   yOffsetFraction: number;
   speedPxPerSec: number;
+  swayAmp: number;
+  swayPhase: number;
   label: string;
   alphaFactor: number;
-  trailLen: number;
+  isAccent: boolean;
 }
 
 const TWO_PI = Math.PI * 2;
@@ -30,19 +32,21 @@ const RING_SPEEDS = [0.016, -0.011, 0.0085, -0.006] as const;
 const SWEEP_PERIOD_SEC = 21;
 const SWEEP_SPAN_RAD = Math.PI * 0.36;
 
-const FX_PAIRS = [
-  "USD/EUR",
-  "GBP/USD",
-  "EUR/CHF",
-  "USD/JPY",
-  "USD/CAD",
-  "AUD/USD",
-  "USD/SGD",
-  "EUR/GBP",
-  "USD/AED",
-  "USD/CHF",
-  "NZD/USD",
-  "EUR/JPY",
+// Global venture-market markers only (no forex pairs, no CIS currencies)
+const VENTURE_MARKERS = [
+  "$300M+",
+  "SaaS",
+  "B2B",
+  "ARR",
+  "MRR",
+  "US",
+  "EU",
+  "UK",
+  "CA",
+  "AU",
+  "$",
+  "€",
+  "£",
 ] as const;
 
 /** Deterministic initial signal blips spread across the 4 orbital rings (22 signals). */
@@ -63,7 +67,7 @@ function createSignals(): OrbitSignal[] {
       baseAngle,
       angularSpeed,
       phase: i * 0.85,
-      baseRadiusPx: 1.7 + (i % 3) * 0.35,
+      baseRadiusPx: 1.85 + (i % 3) * 0.38,
       tint: i % 3 === 0 ? "secondary" : "primary",
     });
   }
@@ -71,38 +75,40 @@ function createSignals(): OrbitSignal[] {
   return signals;
 }
 
-/** Deterministic vertical lanes of falling currency pairs from top to bottom. */
-function createFallingPairs(): FallingPair[] {
-  const count = 30;
-  const pairs: FallingPair[] = [];
+/** Deterministic streams of drifting global venture market markers. */
+function createMarkerStreams(): VentureMarkerStream[] {
+  const count = 26;
+  const streams: VentureMarkerStream[] = [];
 
   for (let i = 0; i < count; i++) {
-    // Evenly distribute across width with gentle pseudo-random stagger so lanes don't collide
     const laneJitter = ((i * 37) % 19) / 19 - 0.5;
-    const xFraction = Math.min(0.97, Math.max(0.03, (i + 0.5) / count + laneJitter * 0.015));
+    const xFraction = Math.min(0.96, Math.max(0.04, (i + 0.5) / count + laneJitter * 0.018));
     const yOffsetFraction = ((i * 53 + 11) % 100) / 100;
-    const speedPxPerSec = 17 + ((i * 7) % 15);
-    const alphaFactor = 0.72 + ((i * 13) % 28) / 100;
-    const trailLen = 18 + (i % 4) * 6;
+    const speedPxPerSec = 14 + ((i * 7) % 13);
+    const swayAmp = 4 + (i % 4) * 2.5;
+    const swayPhase = i * 0.9;
+    const alphaFactor = 0.78 + ((i * 11) % 22) / 100;
 
-    pairs.push({
+    streams.push({
       xFraction,
       yOffsetFraction,
       speedPxPerSec,
-      label: FX_PAIRS[i % FX_PAIRS.length],
+      swayAmp,
+      swayPhase,
+      label: VENTURE_MARKERS[i % VENTURE_MARKERS.length],
       alphaFactor,
-      trailLen,
+      isAccent: i % 3 === 0,
     });
   }
 
-  return pairs;
+  return streams;
 }
 
 /**
  * Venture Radar live background canvas:
- * - Falling dark-gray FX currency pairs drifting smoothly top-to-bottom.
- * - 4 concentric radar rings with slowly counter-rotating dashed arcs.
- * - Soft conic sweep beam (~21s per rotation) pulsing 22 orbital signal dots.
+ * - 4 concentric radar rings with slowly counter-rotating dashed orbital arcs.
+ * - Conic sweep beam (~21s per full rotation) pulsing 22 orbital signal dots.
+ * - Floating venture market markers ($300M+, SaaS, B2B, ARR, MRR, US, EU, UK, CA, AU, $, €, £).
  */
 export default function RadarCapitalCanvas({ dark = false }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -114,7 +120,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
     if (!ctx) return;
 
     const signals = createSignals();
-    const fallingPairs = createFallingPairs();
+    const markers = createMarkerStreams();
     const reduceMotion =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
@@ -150,24 +156,24 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
       const cy = h * 0.48;
       const maxR = Math.hypot(w, h) * 0.54;
 
-      // 1. Soft ambient radial glow
+      // 1. Subtle ambient radial depth gradient
       const glow = ctx.createRadialGradient(cx, cy * 0.35, 0, cx, cy * 0.5, Math.max(w * 0.72, 720));
       if (!dark) {
-        glow.addColorStop(0, "rgba(30, 58, 138, 0.05)");
-        glow.addColorStop(0.55, "rgba(59, 130, 246, 0.025)");
+        glow.addColorStop(0, "rgba(30, 58, 138, 0.08)");
+        glow.addColorStop(0.55, "rgba(30, 41, 59, 0.035)");
         glow.addColorStop(1, "rgba(245, 247, 250, 0)");
       } else {
-        glow.addColorStop(0, "rgba(56, 189, 248, 0.07)");
-        glow.addColorStop(0.55, "rgba(59, 130, 246, 0.035)");
+        glow.addColorStop(0, "rgba(56, 189, 248, 0.11)");
+        glow.addColorStop(0.55, "rgba(59, 130, 246, 0.05)");
         glow.addColorStop(1, "rgba(9, 13, 22, 0)");
       }
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Hairline radar crosshairs
+      // 2. Hairline radar crosshairs (light #1E293B, dark #38BDF8)
       ctx.save();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.065)" : "rgba(30, 58, 138, 0.06)";
+      ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.16)" : "rgba(30, 41, 59, 0.14)";
       const axisOuter = maxR * RING_RATIOS[RING_RATIOS.length - 1];
       ctx.beginPath();
       ctx.moveTo(cx - axisOuter, cy);
@@ -177,9 +183,9 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
       ctx.stroke();
       ctx.restore();
 
-      // 3. Conic radar sweep beam
+      // 3. Conic radar sweep beam (light opacity 0.18–0.25, dark opacity 0.22–0.30)
       const sweepAngle = ((t / SWEEP_PERIOD_SEC) * TWO_PI) % TWO_PI;
-      const outerBeamR = maxR * 0.83;
+      const outerBeamR = maxR * 0.84;
 
       if (typeof ctx.createConicGradient === "function") {
         const beamStart = sweepAngle - SWEEP_SPAN_RAD;
@@ -188,16 +194,16 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
 
         if (!dark) {
           conic.addColorStop(0, "rgba(30, 58, 138, 0)");
-          conic.addColorStop(beamStopFraction * 0.6, "rgba(59, 130, 246, 0.038)");
-          conic.addColorStop(beamStopFraction * 0.94, "rgba(30, 64, 175, 0.09)");
-          conic.addColorStop(beamStopFraction, "rgba(20, 56, 166, 0.115)");
+          conic.addColorStop(beamStopFraction * 0.52, "rgba(30, 58, 138, 0.08)");
+          conic.addColorStop(beamStopFraction * 0.92, "rgba(30, 58, 138, 0.19)");
+          conic.addColorStop(beamStopFraction, "rgba(30, 41, 59, 0.24)");
           conic.addColorStop(Math.min(1, beamStopFraction + 0.003), "rgba(30, 58, 138, 0)");
           conic.addColorStop(1, "rgba(30, 58, 138, 0)");
         } else {
           conic.addColorStop(0, "rgba(56, 189, 248, 0)");
-          conic.addColorStop(beamStopFraction * 0.58, "rgba(59, 130, 246, 0.05)");
-          conic.addColorStop(beamStopFraction * 0.94, "rgba(56, 189, 248, 0.12)");
-          conic.addColorStop(beamStopFraction, "rgba(56, 189, 248, 0.165)");
+          conic.addColorStop(beamStopFraction * 0.52, "rgba(59, 130, 246, 0.1)");
+          conic.addColorStop(beamStopFraction * 0.92, "rgba(56, 189, 248, 0.23)");
+          conic.addColorStop(beamStopFraction, "rgba(56, 189, 248, 0.28)");
           conic.addColorStop(Math.min(1, beamStopFraction + 0.003), "rgba(56, 189, 248, 0)");
           conic.addColorStop(1, "rgba(56, 189, 248, 0)");
         }
@@ -212,7 +218,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         ctx.restore();
       }
 
-      // Leading 1px scanner ray
+      // Leading scanner ray
       ctx.save();
       const rayGrad = ctx.createLinearGradient(
         cx,
@@ -221,23 +227,23 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         cy + Math.sin(sweepAngle) * outerBeamR
       );
       if (!dark) {
-        rayGrad.addColorStop(0, "rgba(20, 56, 166, 0.03)");
-        rayGrad.addColorStop(0.7, "rgba(20, 56, 166, 0.12)");
-        rayGrad.addColorStop(1, "rgba(20, 56, 166, 0)");
+        rayGrad.addColorStop(0, "rgba(30, 58, 138, 0.08)");
+        rayGrad.addColorStop(0.7, "rgba(30, 58, 138, 0.25)");
+        rayGrad.addColorStop(1, "rgba(30, 58, 138, 0)");
       } else {
-        rayGrad.addColorStop(0, "rgba(56, 189, 248, 0.05)");
-        rayGrad.addColorStop(0.7, "rgba(56, 189, 248, 0.18)");
+        rayGrad.addColorStop(0, "rgba(56, 189, 248, 0.1)");
+        rayGrad.addColorStop(0.7, "rgba(56, 189, 248, 0.3)");
         rayGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
       }
       ctx.strokeStyle = rayGrad;
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(sweepAngle) * outerBeamR, cy + Math.sin(sweepAngle) * outerBeamR);
       ctx.stroke();
       ctx.restore();
 
-      // 4. Four concentric radar rings + slowly rotating dashed arcs
+      // 4. Four concentric radar rings (light 0.14–0.20, dark 0.16–0.24)
       for (let rIdx = 0; rIdx < RING_RATIOS.length; rIdx++) {
         const r = maxR * RING_RATIOS[rIdx];
         const rot = t * RING_SPEEDS[rIdx];
@@ -246,11 +252,11 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         ctx.lineWidth = 1;
         ctx.strokeStyle = dark
           ? rIdx % 2 === 0
-            ? "rgba(56, 189, 248, 0.1)"
-            : "rgba(59, 130, 246, 0.11)"
+            ? "rgba(56, 189, 248, 0.17)"
+            : "rgba(59, 130, 246, 0.16)"
           : rIdx % 2 === 0
-          ? "rgba(30, 58, 138, 0.085)"
-          : "rgba(51, 65, 85, 0.08)";
+          ? "rgba(30, 58, 138, 0.15)"
+          : "rgba(30, 41, 59, 0.14)";
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, TWO_PI);
         ctx.stroke();
@@ -258,21 +264,21 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         ctx.translate(cx, cy);
         ctx.rotate(rot);
         ctx.setLineDash(rIdx % 2 === 0 ? [18, 28, 6, 36] : [12, 34]);
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = 1.35;
         ctx.strokeStyle = dark
           ? rIdx % 2 === 0
-            ? "rgba(56, 189, 248, 0.16)"
-            : "rgba(59, 130, 246, 0.15)"
+            ? "rgba(56, 189, 248, 0.24)"
+            : "rgba(59, 130, 246, 0.22)"
           : rIdx % 2 === 0
-          ? "rgba(20, 56, 166, 0.13)"
-          : "rgba(30, 58, 138, 0.11)";
+          ? "rgba(30, 58, 138, 0.2)"
+          : "rgba(30, 41, 59, 0.18)";
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, TWO_PI);
         ctx.stroke();
         ctx.restore();
       }
 
-      // 5. 22 subtle signal blips pulsing on beam pass
+      // 5. 22 orbital signal dots pulsing softly when swept by the beam
       for (const s of signals) {
         const baseRingR = maxR * RING_RATIOS[s.ringIndex];
         const radialDrift = Math.sin(t * 0.45 + s.phase) * 3.5;
@@ -289,30 +295,30 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
 
         const coreRgb = dark
           ? s.tint === "primary"
-            ? "56, 189, 248"
-            : "59, 130, 246"
+            ? "56, 189, 248" // #38BDF8
+            : "59, 130, 246" // #3B82F6
           : s.tint === "primary"
-          ? "20, 56, 166"
-          : "51, 65, 85";
+          ? "30, 58, 138" // #1E3A8A
+          : "30, 41, 59"; // #1E293B
 
-        const baseAlpha = dark ? 0.14 : 0.11;
-        const dotAlpha = baseAlpha + pulse * (dark ? 0.24 : 0.18);
-        const dotRadius = s.baseRadiusPx + pulse * 1.45;
+        const baseAlpha = dark ? 0.22 : 0.18;
+        const dotAlpha = baseAlpha + pulse * (dark ? 0.26 : 0.22);
+        const dotRadius = s.baseRadiusPx + pulse * 1.5;
 
         if (pulse > 0.04) {
           const pingProgress = 1 - rawPulse;
-          const pingRadius = dotRadius + 3 + pingProgress * 12;
-          const pingAlpha = pulse * (dark ? 0.2 : 0.15);
+          const pingRadius = dotRadius + 3 + pingProgress * 13;
+          const pingAlpha = pulse * (dark ? 0.28 : 0.24);
           ctx.beginPath();
           ctx.arc(x, y, pingRadius, 0, TWO_PI);
           ctx.strokeStyle = `rgba(${coreRgb}, ${pingAlpha.toFixed(3)})`;
-          ctx.lineWidth = 1;
+          ctx.lineWidth = 1.1;
           ctx.stroke();
         }
 
         ctx.beginPath();
         ctx.arc(x, y, dotRadius * 2.4, 0, TWO_PI);
-        ctx.fillStyle = `rgba(${coreRgb}, ${(dotAlpha * 0.28).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${coreRgb}, ${(dotAlpha * 0.3).toFixed(3)})`;
         ctx.fill();
 
         ctx.beginPath();
@@ -321,45 +327,41 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         ctx.fill();
       }
 
-      // 6. Dark-gray currency pairs falling top-to-bottom with soft fade at edges
+      // 6. Floating global venture-market markers (light opacity 0.18–0.26, dark opacity 0.22–0.30)
       ctx.save();
-      ctx.font = '500 10.5px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
+      ctx.font = '600 11px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      const spanY = h + 120;
-      const fadeZone = 95;
-      // Dark gray tone on light (#374151) & muted dark gray on dark (#64748B / #475569)
-      const pairRgb = dark ? "100, 116, 139" : "55, 65, 81";
-      const basePairAlpha = dark ? 0.34 : 0.3;
+      const spanY = h + 110;
+      const fadeZone = 90;
 
-      for (const item of fallingPairs) {
-        const x = item.xFraction * w;
-        const rawY = ((item.yOffsetFraction * spanY + t * item.speedPxPerSec) % spanY) - 60;
+      for (const m of markers) {
+        const baseX = m.xFraction * w;
+        const x = baseX + Math.sin(t * 0.5 + m.swayPhase) * m.swayAmp;
+        const y = ((m.yOffsetFraction * spanY + t * m.speedPxPerSec) % spanY) - 55;
 
         let edgeFade = 1;
-        if (rawY < fadeZone) {
-          edgeFade = Math.max(0, rawY / fadeZone);
-        } else if (rawY > h - fadeZone) {
-          edgeFade = Math.max(0, (h - rawY) / fadeZone);
+        if (y < fadeZone) {
+          edgeFade = Math.max(0, y / fadeZone);
+        } else if (y > h - fadeZone) {
+          edgeFade = Math.max(0, (h - y) / fadeZone);
         }
 
-        const alpha = basePairAlpha * item.alphaFactor * edgeFade;
+        const baseMarkerAlpha = dark ? 0.29 : 0.25;
+        const alpha = baseMarkerAlpha * m.alphaFactor * edgeFade;
         if (alpha <= 0.01) continue;
 
-        // Subtle vertical trail above each falling pair
-        const trailGrad = ctx.createLinearGradient(x, rawY - item.trailLen - 9, x, rawY - 9);
-        trailGrad.addColorStop(0, `rgba(${pairRgb}, 0)`);
-        trailGrad.addColorStop(1, `rgba(${pairRgb}, ${(alpha * 0.42).toFixed(3)})`);
-        ctx.strokeStyle = trailGrad;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, rawY - item.trailLen - 9);
-        ctx.lineTo(x, rawY - 9);
-        ctx.stroke();
+        const markerRgb = dark
+          ? m.isAccent
+            ? "56, 189, 248" // #38BDF8
+            : "59, 130, 246" // #3B82F6
+          : m.isAccent
+          ? "30, 58, 138" // #1E3A8A
+          : "30, 41, 59"; // #1E293B
 
-        ctx.fillStyle = `rgba(${pairRgb}, ${alpha.toFixed(3)})`;
-        ctx.fillText(item.label, x, rawY);
+        ctx.fillStyle = `rgba(${markerRgb}, ${alpha.toFixed(3)})`;
+        ctx.fillText(m.label, x, y);
       }
       ctx.restore();
 

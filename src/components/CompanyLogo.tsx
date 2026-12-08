@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 interface Props {
   domain: string;
@@ -83,8 +83,16 @@ export default function CompanyLogo({ domain, company, size = 38 }: Props) {
     .toLowerCase();
 
   const [failed, setFailed] = useState(!cleanDomain || !cleanDomain.includes("."));
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const tint = getTint(company);
   const iconSize = Math.max(16, size - 10);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && (img.naturalWidth < 16 || img.naturalHeight < 16)) {
+      setFailed(true);
+    }
+  }, [cleanDomain]);
 
   const customBrand = renderCustomBrandSvg(cleanDomain, iconSize);
   if (customBrand) {
@@ -117,6 +125,7 @@ export default function CompanyLogo({ domain, company, size = 38 }: Props) {
     <div className="company-logo-box" style={{ width: size, height: size }} aria-hidden="true">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={imgRef}
         src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(cleanDomain)}&sz=128`}
         alt={company}
         width={iconSize}
