@@ -593,7 +593,7 @@ async function callLlmJson(userContext: string): Promise<Record<string, unknown>
   if (geminiKey) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
           method: "POST",
           signal: AbortSignal.timeout(16000),
@@ -604,13 +604,20 @@ async function callLlmJson(userContext: string): Promise<Record<string, unknown>
             generationConfig: {
               temperature: 0.2,
               responseMimeType: "application/json",
+              thinkingConfig: { thinkingBudget: 0 },
             },
           }),
         }
       );
       if (res.ok) {
         const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
+          thought?: boolean;
+          text?: string;
+        }>;
+        const text =
+          parts.find((p) => !p?.thought && typeof p?.text === "string")?.text ||
+          parts[parts.length - 1]?.text;
         if (text) return JSON.parse(text);
       }
     } catch {
@@ -865,7 +872,9 @@ export async function scanSingleQuery(
 
   const [siteInfo, wikiInfo, stories] = await Promise.all([
     candidateUrl ? probeWebsite(candidateUrl) : Promise.resolve(null),
-    queryWikipediaCompany(wikiLookupTerm),
+    hnPrefetched && !matchedYc
+      ? Promise.resolve({ found: false, title: "", url: "", extract: "" })
+      : queryWikipediaCompany(wikiLookupTerm),
     searchHnPress(hnSearchTerm),
   ]);
 
