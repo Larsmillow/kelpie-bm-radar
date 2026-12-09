@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "@/lib/i18n";
 import { EvaluatedModel } from "@/lib/scoring";
 import { formatValuationShort, localizeSector } from "@/lib/formatters";
@@ -31,8 +31,15 @@ export default function SwipeDeckView({
 
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const [dragX, setDragX] = useState(0);
+  const [speedBoost, setSpeedBoost] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [animDir, setAnimDir] = useState<"left" | "right" | null>(null);
-  const dragStartRef = useRef<number | null>(null);
+
+  const startXRef = useRef<number | null>(null);
+  const dragXRef = useRef(0);
+  const vxRef = useRef(0);
+  const lastMoveRef = useRef<{ x: number; t: number }>({ x: 0, t: 0 });
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   const finalists = useMemo(
     () =>
@@ -52,19 +59,28 @@ export default function SwipeDeckView({
   const current = queue[0] || null;
   const nextPreview = queue[1] || null;
 
-  function triggerDecision(dir: "left" | "right") {
-    if (!current || animDir) return;
-    setAnimDir(dir);
-    setDragX(0);
-    setTimeout(() => {
-      if (dir === "left") {
-        setSkippedIds((prev) => [...prev, current.id]);
-      } else {
-        onAddFinalist(current.id);
-      }
-      setAnimDir(null);
-    }, 180);
-  }
+  const triggerDecision = useCallback(
+    (dir: "left" | "right") => {
+      if (!current || animDir) return;
+      const targetId = current.id;
+      startXRef.current = null;
+      dragXRef.current = 0;
+      vxRef.current = 0;
+      setIsDragging(false);
+      setSpeedBoost(0);
+      setAnimDir(dir);
+      setDragX(0);
+      setTimeout(() => {
+        if (dir === "left") {
+          setSkippedIds((prev) => [...prev, targetId]);
+        } else {
+          onAddFinalist(targetId);
+        }
+        setAnimDir(null);
+      }, 190);
+    },
+    [current, animDir, onAddFinalist]
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -80,10 +96,95 @@ export default function SwipeDeckView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [triggerDecision]);
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const handleMove = (ev: PointerEvent) => {
+      if (startXRef.current === null) return;
+      const now = performance.now();
+      const dt = Math.max(8, now - lastMoveRef.current.t);
+      const instVx = (ev.clientX - lastMoveRef.current.x) / dt;
+      vxRef.current = vxRef.current * 0.45 + instVx * 0.55;
+      lastMoveRef.current = { x: ev.clientX, t: now };
+
+      const clamped = Math.max(-280, Math.min(280, ev.clientX - startXRef.current));
+      dragXRef.current = clamped;
+      setDragX(clamped);
+
+      const dirBoost =
+        clamped < 0 && vxRef.current < 0
+          ? Math.min(0.48, Math.abs(vxRef.current) * 0.3)
+          : clamped > 0 && vxRef.current > 0
+          ? Math.min(0.48, Math.abs(vxRef.current) * 0.3)
+          : 0;
+      setSpeedBoost(dirBoost);
+    };
+
+    const handleRelease = () => {
+      if (startXRef.current === null) return;
+      const dx = dragXRef.current;
+      const vx = vxRef.current;
+      startXRef.current = null;
+      dragXRef.current = 0;
+      vxRef.current = 0;
+      setIsDragging(false);
+      setSpeedBoost(0);
+
+      if (dx <= -75 || (dx <= -32 && vx <= -0.35)) {
+        triggerDecision("left");
+      } else if (dx >= 75 || (dx >= 32 && vx >= 0.35)) {
+        triggerDecision("right");
+      } else {
+        setDragX(0);
+      }
+    };
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleRelease);
+    window.addEventListener("pointercancel", handleRelease);
+    return () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleRelease);
+      window.removeEventListener("pointercancel", handleRelease);
+    };
+  }, [isDragging, triggerDecision]);
+
+  const leftIntensity =
+    animDir === "left"
+      ? 1
+      : dragX < -4
+      ? Math.min(1, Math.abs(dragX) / 115 + speedBoost)
+      : 0;
+
+  const rightIntensity =
+    animDir === "right"
+      ? 1
+      : dragX > 4
+      ? Math.min(1, Math.abs(dragX) / 115 + speedBoost)
+      : 0;
 
   return (
     <div className="deck-shell">
+      {/* FULL-VIEWPORT SIDE WASHES REACTING TO SWIPE DIRECTION & SPEED */}
+      <div
+        className="deck-edge-wash left"
+        aria-hidden="true"
+        style={{
+          opacity: leftIntensity,
+          background: `radial-gradient(ellipse at 0% 50%, rgba(239, 68, 68, ${(0.34 + leftIntensity * 0.22).toFixed(3)}) 0%, rgba(220, 38, 38, ${(0.12 + leftIntensity * 0.1).toFixed(3)}) 38%, rgba(220, 38, 38, 0) 76%)`,
+        }}
+      />
+      <div
+        className="deck-edge-wash right"
+        aria-hidden="true"
+        style={{
+          opacity: rightIntensity,
+          background: `radial-gradient(ellipse at 100% 50%, rgba(16, 185, 129, ${(0.3 + rightIntensity * 0.22).toFixed(3)}) 0%, rgba(16, 185, 129, ${(0.1 + rightIntensity * 0.1).toFixed(3)}) 38%, rgba(16, 185, 129, 0) 76%)`,
+        }}
+      />
+
       {/* TOP FINALISTS DOCK */}
       <div className="deck-dock">
         <div className="deck-dock-left">
@@ -94,8 +195,8 @@ export default function SwipeDeckView({
             {finalists.length === 0 ? (
               <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
                 {isEn
-                  ? "Swipe right or click \"Keep\" to build your shortlist"
-                  : "Свайпните вправо или нажмите «В финал», чтобы собрать шорт-лист"}
+                  ? "Drag right or click \"Keep\" to build your shortlist"
+                  : "Потяните карточку вправо или нажмите «В финал»"}
               </span>
             ) : (
               finalists.map((f) => (
@@ -105,7 +206,7 @@ export default function SwipeDeckView({
                     className="deck-finalist-name"
                     onClick={() => onOpenPlan(f.id)}
                   >
-                    #{f.rankFromTop} {f.exampleCompany}
+                    {isEn ? `#${f.rankFromTop}` : `№${f.rankFromTop}`} {f.exampleCompany}
                   </button>
                   <button
                     type="button"
@@ -131,37 +232,101 @@ export default function SwipeDeckView({
       {/* CENTER CARD STAGE */}
       {current ? (
         <div className="deck-stage">
+          {/* LEFT FLANKING SKIP CUE (LIGHTS UP CRIMSON ON LEFT SWIPE) */}
+          <button
+            type="button"
+            className={`deck-side-cue left ${leftIntensity > 0.08 ? "active" : ""} ${leftIntensity >= 0.65 ? "hot" : ""}`}
+            style={{
+              transform: `translateY(-50%) scale(${(0.92 + leftIntensity * 0.28).toFixed(3)})`,
+              opacity: isDragging || animDir ? (leftIntensity > 0 ? 0.35 + leftIntensity * 0.65 : 0.14) : 0.52,
+              boxShadow:
+                leftIntensity > 0.08
+                  ? `0 0 ${Math.round(14 + leftIntensity * 32)}px rgba(239, 68, 68, ${(0.25 + leftIntensity * 0.55).toFixed(2)})`
+                  : undefined,
+            }}
+            onClick={() => triggerDecision("left")}
+            title={isEn ? "Skip left (←)" : "Пропустить влево (←)"}
+            aria-label={isEn ? "Skip card" : "Пропустить карточку"}
+          >
+            <IconX size={20} />
+            <span>{isEn ? "Skip" : "Скип"}</span>
+          </button>
+
+          {/* RIGHT FLANKING KEEP CUE (LIGHTS UP EMERALD ON RIGHT SWIPE) */}
+          <button
+            type="button"
+            className={`deck-side-cue right ${rightIntensity > 0.08 ? "active" : ""} ${rightIntensity >= 0.65 ? "hot" : ""}`}
+            style={{
+              transform: `translateY(-50%) scale(${(0.92 + rightIntensity * 0.28).toFixed(3)})`,
+              opacity: isDragging || animDir ? (rightIntensity > 0 ? 0.35 + rightIntensity * 0.65 : 0.14) : 0.52,
+              boxShadow:
+                rightIntensity > 0.08
+                  ? `0 0 ${Math.round(14 + rightIntensity * 32)}px rgba(16, 185, 129, ${(0.25 + rightIntensity * 0.55).toFixed(2)})`
+                  : undefined,
+            }}
+            onClick={() => triggerDecision("right")}
+            title={isEn ? "Keep right (→)" : "В финал вправо (→)"}
+            aria-label={isEn ? "Add to finalists" : "В финал"}
+          >
+            <IconCheck size={20} />
+            <span>{isEn ? "Keep" : "Финал"}</span>
+          </button>
+
           {nextPreview && <div className="deck-card-ghost" aria-hidden="true" />}
 
           <div
-            className={`deck-card ${animDir ? `exit-${animDir}` : ""}`}
+            ref={cardRef}
+            className={`deck-card ${isDragging ? "is-dragging" : ""} ${animDir ? `exit-${animDir}` : ""}`}
             style={{
               transform: animDir
                 ? undefined
                 : dragX !== 0
-                ? `translateX(${dragX}px) rotate(${(dragX * 0.035).toFixed(2)}deg)`
+                ? `translateX(${dragX}px) rotate(${(dragX * 0.045).toFixed(2)}deg)`
                 : undefined,
+              borderColor:
+                leftIntensity > 0.12
+                  ? `rgba(239, 68, 68, ${(0.2 + leftIntensity * 0.55).toFixed(2)})`
+                  : rightIntensity > 0.12
+                  ? `rgba(16, 185, 129, ${(0.2 + rightIntensity * 0.55).toFixed(2)})`
+                  : undefined,
             }}
+            onDragStart={(e) => e.preventDefault()}
             onPointerDown={(e) => {
-              if ((e.target as HTMLElement).closest("button")) return;
-              dragStartRef.current = e.clientX;
-            }}
-            onPointerMove={(e) => {
-              if (dragStartRef.current === null) return;
-              setDragX(Math.max(-140, Math.min(140, e.clientX - dragStartRef.current)));
-            }}
-            onPointerUp={() => {
-              if (dragStartRef.current === null) return;
-              dragStartRef.current = null;
-              if (dragX < -70) triggerDecision("left");
-              else if (dragX > 70) triggerDecision("right");
-              else setDragX(0);
-            }}
-            onPointerCancel={() => {
-              dragStartRef.current = null;
-              setDragX(0);
+              if (animDir) return;
+              if (e.pointerType === "mouse" && e.button !== 0) return;
+              if ((e.target as HTMLElement).closest("button, a")) return;
+              startXRef.current = e.clientX;
+              dragXRef.current = 0;
+              vxRef.current = 0;
+              lastMoveRef.current = { x: e.clientX, t: performance.now() };
+              setIsDragging(true);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // synthetic events may not expose pointer capture
+              }
             }}
           >
+            {leftIntensity > 0.08 && (
+              <div
+                className="deck-card-stamp skip"
+                style={{ opacity: Math.min(1, leftIntensity * 1.15) }}
+                aria-hidden="true"
+              >
+                <IconX size={16} /> {isEn ? "SKIP" : "СКИП"}
+              </div>
+            )}
+
+            {rightIntensity > 0.08 && (
+              <div
+                className="deck-card-stamp keep"
+                style={{ opacity: Math.min(1, rightIntensity * 1.15) }}
+                aria-hidden="true"
+              >
+                <IconCheck size={16} /> {isEn ? "FINALIST" : "В ФИНАЛ"}
+              </div>
+            )}
+
             <div className="deck-card-top">
               <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                 <CompanyLogo
@@ -171,7 +336,7 @@ export default function SwipeDeckView({
                 />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span className="rank-pill top1">
+                    <span className="rank-pill dark-tag">
                       {isEn ? `#${current.rankFromTop}` : `№ ${current.rankFromTop}`}
                     </span>
                     <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
