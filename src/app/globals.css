@@ -431,16 +431,23 @@ textarea {
 .lang-seg {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 2px;
-  border-radius: 9px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
+  height: 34px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.055);
+  border: 1px solid rgba(15, 23, 42, 0.08);
   gap: 2px;
 }
+[data-theme="dark"] .lang-seg {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.09);
+}
 .lang-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 8px 0 6px;
   border-radius: 7px;
   border: none;
   background: transparent;
@@ -450,24 +457,39 @@ textarea {
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
+  opacity: 0.72;
+  transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
 }
 .lang-seg-btn:hover {
   color: var(--ink);
+  opacity: 1;
 }
 .lang-seg-btn.active {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-xs);
+  background: #ffffff;
+  color: #0f172a;
+  opacity: 1;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12), 0 0 0 0.5px rgba(15, 23, 42, 0.06);
 }
 [data-theme="dark"] .lang-seg-btn.active {
   background: #1e293b;
   color: #f8fafc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.lang-flag-svg {
+  border-radius: 50%;
+  overflow: hidden;
+  display: block;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 0.75px rgba(15, 23, 42, 0.22);
+}
+[data-theme="dark"] .lang-flag-svg {
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.28);
 }
 .lang-mob-btn {
   width: auto !important;
   min-width: 30px;
-  padding: 0 7px !important;
+  gap: 5px;
+  padding: 0 8px 0 6px !important;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -3974,11 +3996,17 @@ textarea {
     align-items: center;
     gap: 6px;
   }
-  .brand-group { justify-self: center; padding: 2px 4px; gap: 7px; }
-  .brand-logo-wrap svg { width: 28px; height: 28px; }
-  .brand-name { font-size: 16px; }
+  .app-header-inner .btn-icon { width: 32px; height: 32px; padding: 0; }
+  .header-left-slot { gap: 5px; }
+  .lang-mob-btn { width: 32px !important; min-width: 32px; height: 32px !important; padding: 0 !important; gap: 0; }
+  .lang-mob-btn span { display: none; }
+  .lang-mob-btn .lang-flag-svg { width: 17px; height: 17px; }
+  .brand-group { justify-self: center; padding: 2px 3px; gap: 6px; }
+  .brand-logo-wrap svg { width: 26px; height: 26px; }
+  .brand-name { font-size: 15.5px; }
   .brand-region { display: none; }
   .header-actions { gap: 5px; }
+  .install-mob-btn { height: 32px; padding: 0 7px; font-size: 11px; gap: 3px; }
 
   .header-nav,
   .hide-mobile,

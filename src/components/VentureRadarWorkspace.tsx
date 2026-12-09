@@ -14,6 +14,8 @@ import {
 import { Locale, useLocale } from "@/lib/i18n";
 import { getModelSearchText, localizeModel } from "@/lib/localize-model";
 import {
+  FlagCircleRU,
+  FlagCircleUS,
   IconAlert,
   IconBookmark,
   IconCheck,
@@ -893,7 +895,8 @@ export default function VentureRadarWorkspace({
               title={isEn ? "Switch to Russian" : "Переключить на английский"}
               aria-label={isEn ? "Switch to Russian" : "Переключить на английский"}
             >
-              {isEn ? "RU" : "EN"}
+              {isEn ? <FlagCircleUS size={14} /> : <FlagCircleRU size={14} />}
+              <span>{isEn ? "EN" : "RU"}</span>
             </button>
           </div>
 
@@ -941,7 +944,8 @@ export default function VentureRadarWorkspace({
                 onClick={() => setLocale("ru")}
                 aria-pressed={locale === "ru"}
               >
-                RU
+                <FlagCircleRU size={14} />
+                <span>RU</span>
               </button>
               <button
                 type="button"
@@ -949,7 +953,8 @@ export default function VentureRadarWorkspace({
                 onClick={() => setLocale("en")}
                 aria-pressed={locale === "en"}
               >
-                EN
+                <FlagCircleUS size={14} />
+                <span>EN</span>
               </button>
             </div>
             <button

@@ -238,3 +238,42 @@ export function NavSystemIcon({ active = false, size = 20 }: NavTabIconProps) {
     </svg>
   );
 }
+
+export function FlagCircleRU({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="lang-flag-svg"
+    >
+      <rect x="0" y="0" width="16" height="5.4" fill="#F8FAFC" />
+      <rect x="0" y="5.3" width="16" height="5.4" fill="#1D4ED8" />
+      <rect x="0" y="10.6" width="16" height="5.4" fill="#DC2626" />
+    </svg>
+  );
+}
+
+export function FlagCircleUS({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="lang-flag-svg"
+    >
+      <rect x="0" y="0" width="16" height="16" fill="#F8FAFC" />
+      <rect x="0" y="0" width="16" height="3.2" fill="#DC2626" />
+      <rect x="0" y="6.4" width="16" height="3.2" fill="#DC2626" />
+      <rect x="0" y="12.8" width="16" height="3.2" fill="#DC2626" />
+      <rect x="0" y="0" width="8.6" height="9.6" fill="#1E3A8A" />
+      <circle cx="2.7" cy="2.9" r="0.85" fill="#F8FAFC" />
+      <circle cx="5.9" cy="2.9" r="0.85" fill="#F8FAFC" />
+      <circle cx="4.3" cy="4.8" r="0.85" fill="#F8FAFC" />
+      <circle cx="2.7" cy="6.7" r="0.85" fill="#F8FAFC" />
+      <circle cx="5.9" cy="6.7" r="0.85" fill="#F8FAFC" />
+    </svg>
+  );
+}
