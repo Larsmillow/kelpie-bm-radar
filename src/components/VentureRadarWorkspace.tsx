@@ -313,9 +313,12 @@ export default function VentureRadarWorkspace({
     };
   }, [openFilter]);
 
+  const deepLinkAppliedRef = React.useRef(false);
+
   // Deep links from Telegram digest buttons: ?model=<id>, ?m=<rank>, ?view=map, ?tab=audit
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || deepLinkAppliedRef.current) return;
+    deepLinkAppliedRef.current = true;
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get("view");
     const tabParam = params.get("tab");
@@ -356,6 +359,22 @@ export default function VentureRadarWorkspace({
       }
     }
   }, [initialModels, locale]);
+
+  function handleCloseDrawer() {
+    setSelectedId(null);
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("model") || url.searchParams.has("m")) {
+          url.searchParams.delete("model");
+          url.searchParams.delete("m");
+          window.history.replaceState({}, "", url.toString());
+        }
+      } catch {
+        // ignore URL cleanup errors
+      }
+    }
+  }
 
   const allModels = useMemo(() => {
     const map = new Map<string, BusinessModelCard>();
@@ -2572,7 +2591,7 @@ export default function VentureRadarWorkspace({
       {/* UNIFIED 90-DAY PLAN DRAWER */}
       <ModelDossierDrawer
         model={selectedModel}
-        onClose={() => setSelectedId(null)}
+        onClose={handleCloseDrawer}
         isShortlisted={selectedModel ? shortlist.includes(selectedModel.id) : false}
         onToggleShortlist={toggleShortlist}
         isCompared={selectedModel ? compareIds.includes(selectedModel.id) : false}

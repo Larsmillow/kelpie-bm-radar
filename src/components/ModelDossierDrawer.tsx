@@ -372,8 +372,8 @@ export default function ModelDossierDrawer({
     <div className="backdrop" onClick={onClose}>
       <aside className="drawer" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-header">
-          <div className="drawer-header-top">
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <div className="drawer-header-meta-row">
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minWidth: 0 }}>
               {model.effectivePassed ? (
                 <>
                   <span className="badge badge-pass">
@@ -400,79 +400,15 @@ export default function ModelDossierDrawer({
               <span className="badge">{localizeSector(model.sector, locale)}</span>
             </div>
 
-            <div className="drawer-header-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() =>
-                  window.dispatchEvent(
-                    new CustomEvent("kai:ask", {
-                      detail: {
-                        prompt: isEn
-                          ? `Audit ${model.exampleCompany}: should we launch in 90 days and what is the biggest catch?`
-                          : `Разбери ${model.exampleCompany}: стоит ли запускать за 90 дней и где главный подвох?`,
-                      },
-                    })
-                  )
-                }
-              >
-                {isEn ? "Ask Kai" : "Спросить Кая"}
-              </button>
-              {onToggleCompare && model.effectivePassed && (
-                <button
-                  type="button"
-                  className={`btn btn-sm ${isCompared ? "btn-accent" : ""}`}
-                  onClick={() => onToggleCompare(model.id)}
-                >
-                  {isCompared
-                    ? isEn
-                      ? "Comparing ✓"
-                      : "В сравнении"
-                    : isEn
-                    ? "Compare"
-                    : "Сравнить"}
-                </button>
-              )}
-              <button
-                type="button"
-                className={`btn btn-sm ${isShortlisted ? "btn-primary" : ""}`}
-                onClick={() => onToggleShortlist(model.id)}
-              >
-                <IconBookmark size={12} filled={isShortlisted} />
-                <span>
-                  {isShortlisted
-                    ? isEn
-                      ? "Shortlisted"
-                      : "В шорт-листе"
-                    : isEn
-                    ? "Shortlist"
-                    : "Шорт-лист"}
-                </span>
-              </button>
-              {model.effectivePassed &&
-                (model.ownerDismissed ? (
-                  <button type="button" className="btn btn-sm" onClick={() => onRestoreDismissed(model.id)}>
-                    {isEn ? "Restore" : "Вернуть"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => setShowRejectPicker((v) => !v)}
-                    title={isEn ? "Dismiss model and log reason" : "Отклонить модель и сохранить причину"}
-                  >
-                    {isEn ? "Dismiss" : "Отклонить"}
-                  </button>
-                ))}
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={onClose}
-                aria-label={isEn ? "Close" : "Закрыть"}
-              >
-                ✕
-              </button>
-            </div>
+            <button
+              type="button"
+              className="drawer-close-btn"
+              onClick={onClose}
+              title={isEn ? "Close (Esc)" : "Закрыть (Esc)"}
+              aria-label={isEn ? "Close" : "Закрыть"}
+            >
+              <IconX size={16} />
+            </button>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 13 }}>
@@ -492,6 +428,72 @@ export default function ModelDossierDrawer({
                 )}
               </div>
             </div>
+          </div>
+
+          <div className="drawer-header-actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent("kai:ask", {
+                    detail: {
+                      prompt: isEn
+                        ? `Audit ${model.exampleCompany}: should we launch in 90 days and what is the biggest catch?`
+                        : `Разбери ${model.exampleCompany}: стоит ли запускать за 90 дней и где главный подвох?`,
+                    },
+                  })
+                )
+              }
+            >
+              {isEn ? "Ask Kai" : "Спросить Кая"}
+            </button>
+            {onToggleCompare && model.effectivePassed && (
+              <button
+                type="button"
+                className={`btn btn-sm ${isCompared ? "btn-accent" : ""}`}
+                onClick={() => onToggleCompare(model.id)}
+              >
+                {isCompared
+                  ? isEn
+                    ? "Comparing ✓"
+                    : "В сравнении"
+                  : isEn
+                  ? "Compare"
+                  : "Сравнить"}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm ${isShortlisted ? "btn-primary" : ""}`}
+              onClick={() => onToggleShortlist(model.id)}
+            >
+              <IconBookmark size={12} filled={isShortlisted} />
+              <span>
+                {isShortlisted
+                  ? isEn
+                    ? "Shortlisted"
+                    : "В шорт-листе"
+                  : isEn
+                  ? "Shortlist"
+                  : "Шорт-лист"}
+              </span>
+            </button>
+            {model.effectivePassed &&
+              (model.ownerDismissed ? (
+                <button type="button" className="btn btn-sm" onClick={() => onRestoreDismissed(model.id)}>
+                  {isEn ? "Restore" : "Вернуть"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setShowRejectPicker((v) => !v)}
+                  title={isEn ? "Dismiss model and log reason" : "Отклонить модель и сохранить причину"}
+                >
+                  {isEn ? "Dismiss" : "Отклонить"}
+                </button>
+              ))}
           </div>
         </div>
 
