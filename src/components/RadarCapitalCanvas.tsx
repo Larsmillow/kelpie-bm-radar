@@ -159,9 +159,9 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
       // 1. Subtle ambient radial depth gradient
       const glow = ctx.createRadialGradient(cx, cy * 0.35, 0, cx, cy * 0.5, Math.max(w * 0.72, 720));
       if (!dark) {
-        glow.addColorStop(0, "rgba(30, 58, 138, 0.08)");
-        glow.addColorStop(0.55, "rgba(30, 41, 59, 0.035)");
-        glow.addColorStop(1, "rgba(245, 247, 250, 0)");
+        glow.addColorStop(0, "rgba(37, 99, 235, 0.065)");
+        glow.addColorStop(0.55, "rgba(15, 23, 42, 0.024)");
+        glow.addColorStop(1, "rgba(238, 241, 246, 0)");
       } else {
         glow.addColorStop(0, "rgba(56, 189, 248, 0.11)");
         glow.addColorStop(0.55, "rgba(59, 130, 246, 0.05)");
@@ -170,10 +170,10 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
 
-      // 2. Hairline radar crosshairs (light #1E293B, dark #38BDF8)
+      // 2. Hairline radar crosshairs (light sapphire slate, dark #38BDF8)
       ctx.save();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.16)" : "rgba(30, 41, 59, 0.14)";
+      ctx.strokeStyle = dark ? "rgba(56, 189, 248, 0.16)" : "rgba(37, 99, 235, 0.11)";
       const axisOuter = maxR * RING_RATIOS[RING_RATIOS.length - 1];
       ctx.beginPath();
       ctx.moveTo(cx - axisOuter, cy);
@@ -183,7 +183,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
       ctx.stroke();
       ctx.restore();
 
-      // 3. Conic radar sweep beam (light opacity 0.18–0.25, dark opacity 0.22–0.30)
+      // 3. Conic radar sweep beam (clean sapphire mist in light, glowing cyan in dark)
       const sweepAngle = ((t / SWEEP_PERIOD_SEC) * TWO_PI) % TWO_PI;
       const outerBeamR = maxR * 0.84;
 
@@ -193,12 +193,12 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         const conic = ctx.createConicGradient(beamStart, cx, cy);
 
         if (!dark) {
-          conic.addColorStop(0, "rgba(30, 58, 138, 0)");
-          conic.addColorStop(beamStopFraction * 0.52, "rgba(30, 58, 138, 0.08)");
-          conic.addColorStop(beamStopFraction * 0.92, "rgba(30, 58, 138, 0.19)");
-          conic.addColorStop(beamStopFraction, "rgba(30, 41, 59, 0.24)");
-          conic.addColorStop(Math.min(1, beamStopFraction + 0.003), "rgba(30, 58, 138, 0)");
-          conic.addColorStop(1, "rgba(30, 58, 138, 0)");
+          conic.addColorStop(0, "rgba(37, 99, 235, 0)");
+          conic.addColorStop(beamStopFraction * 0.52, "rgba(37, 99, 235, 0.055)");
+          conic.addColorStop(beamStopFraction * 0.92, "rgba(37, 99, 235, 0.125)");
+          conic.addColorStop(beamStopFraction, "rgba(20, 56, 166, 0.165)");
+          conic.addColorStop(Math.min(1, beamStopFraction + 0.003), "rgba(37, 99, 235, 0)");
+          conic.addColorStop(1, "rgba(37, 99, 235, 0)");
         } else {
           conic.addColorStop(0, "rgba(56, 189, 248, 0)");
           conic.addColorStop(beamStopFraction * 0.52, "rgba(59, 130, 246, 0.1)");
@@ -227,9 +227,9 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         cy + Math.sin(sweepAngle) * outerBeamR
       );
       if (!dark) {
-        rayGrad.addColorStop(0, "rgba(30, 58, 138, 0.08)");
-        rayGrad.addColorStop(0.7, "rgba(30, 58, 138, 0.25)");
-        rayGrad.addColorStop(1, "rgba(30, 58, 138, 0)");
+        rayGrad.addColorStop(0, "rgba(37, 99, 235, 0.05)");
+        rayGrad.addColorStop(0.7, "rgba(20, 56, 166, 0.19)");
+        rayGrad.addColorStop(1, "rgba(37, 99, 235, 0)");
       } else {
         rayGrad.addColorStop(0, "rgba(56, 189, 248, 0.1)");
         rayGrad.addColorStop(0.7, "rgba(56, 189, 248, 0.3)");
@@ -243,7 +243,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
       ctx.stroke();
       ctx.restore();
 
-      // 4. Four concentric radar rings (light 0.14–0.20, dark 0.16–0.24)
+      // 4. Four concentric radar rings (light architectural sapphire-slate, dark glowing cyan)
       for (let rIdx = 0; rIdx < RING_RATIOS.length; rIdx++) {
         const r = maxR * RING_RATIOS[rIdx];
         const rot = t * RING_SPEEDS[rIdx];
@@ -255,8 +255,8 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
             ? "rgba(56, 189, 248, 0.17)"
             : "rgba(59, 130, 246, 0.16)"
           : rIdx % 2 === 0
-          ? "rgba(30, 58, 138, 0.15)"
-          : "rgba(30, 41, 59, 0.14)";
+          ? "rgba(37, 99, 235, 0.115)"
+          : "rgba(71, 85, 105, 0.095)";
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, TWO_PI);
         ctx.stroke();
@@ -270,8 +270,8 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
             ? "rgba(56, 189, 248, 0.24)"
             : "rgba(59, 130, 246, 0.22)"
           : rIdx % 2 === 0
-          ? "rgba(30, 58, 138, 0.2)"
-          : "rgba(30, 41, 59, 0.18)";
+          ? "rgba(37, 99, 235, 0.16)"
+          : "rgba(71, 85, 105, 0.135)";
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, TWO_PI);
         ctx.stroke();
@@ -298,17 +298,17 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
             ? "56, 189, 248" // #38BDF8
             : "59, 130, 246" // #3B82F6
           : s.tint === "primary"
-          ? "30, 58, 138" // #1E3A8A
-          : "30, 41, 59"; // #1E293B
+          ? "37, 99, 235" // #2563EB
+          : "71, 85, 105"; // #475569
 
-        const baseAlpha = dark ? 0.22 : 0.18;
-        const dotAlpha = baseAlpha + pulse * (dark ? 0.26 : 0.22);
+        const baseAlpha = dark ? 0.22 : 0.145;
+        const dotAlpha = baseAlpha + pulse * (dark ? 0.26 : 0.2);
         const dotRadius = s.baseRadiusPx + pulse * 1.5;
 
         if (pulse > 0.04) {
           const pingProgress = 1 - rawPulse;
           const pingRadius = dotRadius + 3 + pingProgress * 13;
-          const pingAlpha = pulse * (dark ? 0.28 : 0.24);
+          const pingAlpha = pulse * (dark ? 0.28 : 0.2);
           ctx.beginPath();
           ctx.arc(x, y, pingRadius, 0, TWO_PI);
           ctx.strokeStyle = `rgba(${coreRgb}, ${pingAlpha.toFixed(3)})`;
@@ -318,7 +318,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
 
         ctx.beginPath();
         ctx.arc(x, y, dotRadius * 2.4, 0, TWO_PI);
-        ctx.fillStyle = `rgba(${coreRgb}, ${(dotAlpha * 0.3).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${coreRgb}, ${(dotAlpha * 0.28).toFixed(3)})`;
         ctx.fill();
 
         ctx.beginPath();
@@ -327,7 +327,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
         ctx.fill();
       }
 
-      // 6. Floating global venture-market markers (light opacity 0.18–0.26, dark opacity 0.22–0.30)
+      // 6. Floating global venture-market markers (delicate architectural watermark in light, crisp cyan in dark)
       ctx.save();
       ctx.font = '600 11px "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace';
       ctx.textAlign = "center";
@@ -348,7 +348,7 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
           edgeFade = Math.max(0, (h - y) / fadeZone);
         }
 
-        const baseMarkerAlpha = dark ? 0.29 : 0.25;
+        const baseMarkerAlpha = dark ? 0.29 : 0.135;
         const alpha = baseMarkerAlpha * m.alphaFactor * edgeFade;
         if (alpha <= 0.01) continue;
 
@@ -357,8 +357,8 @@ export default function RadarCapitalCanvas({ dark = false }: Props) {
             ? "56, 189, 248" // #38BDF8
             : "59, 130, 246" // #3B82F6
           : m.isAccent
-          ? "30, 58, 138" // #1E3A8A
-          : "30, 41, 59"; // #1E293B
+          ? "37, 99, 235" // #2563EB
+          : "71, 85, 105"; // #475569
 
         ctx.fillStyle = `rgba(${markerRgb}, ${alpha.toFixed(3)})`;
         ctx.fillText(m.label, x, y);

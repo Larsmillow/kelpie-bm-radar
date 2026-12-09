@@ -470,7 +470,7 @@ export default function KaiAssistantWidget({
                   ? "VERDICT · INVESTOR"
                   : "ВЕРДИКТ · ИНВЕСТОР"}
               </div>
-              <span className="ai-disclaimer-badge dark">{badgeText}</span>
+              <span className="ai-disclaimer-badge kai-obs-badge">{badgeText}</span>
             </div>
             <p className="kai-obs-verdict">
               {loading && !drawerOpen

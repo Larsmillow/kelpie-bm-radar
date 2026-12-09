@@ -1395,6 +1395,51 @@ export default function VentureRadarWorkspace({
                   </div>
                 ) : (
                   <div className="tri-grid">
+                    {/* MOBILE COMPACT TOP-3 SELECTOR STRIP (<= 768px) */}
+                    <div
+                      className="tri-mobile-tabs"
+                      role="tablist"
+                      aria-label={isEn ? "Top-3 leaders" : "Топ-3 лидера"}
+                    >
+                      {top3Models.map((m) => {
+                        const isActive = m.id === focusedTopModel.id;
+                        const tierClass =
+                          m.adjustedProbability90d >= 78
+                            ? "tier-a"
+                            : m.adjustedProbability90d >= 68
+                            ? "tier-b"
+                            : "tier-c";
+
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            className={`tri-mob-tab ${isActive ? "active" : ""}`}
+                            onClick={() => setFocusedTopId(m.id)}
+                          >
+                            <div className="tri-mob-tab-top">
+                              <CompanyLogo
+                                domain={m.companyDomain}
+                                company={m.exampleCompany}
+                                size={18}
+                              />
+                              <span className="tri-mob-tab-name">{m.exampleCompany}</span>
+                            </div>
+                            <div className="tri-mob-tab-bot">
+                              <span className={`tri-mob-tab-score mono ${tierClass}`}>
+                                {m.adjustedProbability90d}
+                              </span>
+                              <span className="tri-mob-tab-budget mono">
+                                {isEn ? `#${m.rankFromTop}` : `№${m.rankFromTop}`} · ~${m.minBudgetUsd}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     {/* COLUMN 1 (~340px): COMPACT TOP-3 SELECTOR STACK + REGISTRY LINK */}
                     <div className="tri-col-left">
                       <div className="tri-stack-list">
@@ -1871,6 +1916,14 @@ export default function VentureRadarWorkspace({
                         );
                       })()}
                     </div>
+
+                    <button
+                      type="button"
+                      className="btn tri-registry-btn tri-registry-mobile"
+                      onClick={() => setPassedView("registry")}
+                    >
+                      {isEn ? `All ${walletFiltered.length} in Registry →` : `Все ${walletFiltered.length} в Реестре →`}
+                    </button>
                   </div>
                 )}
               </>
