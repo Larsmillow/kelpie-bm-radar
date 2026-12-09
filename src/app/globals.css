@@ -1915,6 +1915,9 @@ textarea {
   background: var(--hero-surface);
   color: var(--accent);
 }
+.tri-registry-btn.tri-registry-mobile {
+  display: none;
+}
 
 /* Column 2 (~50%): Main Flagship Deal Card (Primary Focus White Sheet in Day Mode) */
 .tri-col-center {
@@ -3976,7 +3979,7 @@ textarea {
     color: var(--ink-muted);
     white-space: nowrap;
   }
-  .tri-registry-mobile {
+  .tri-registry-btn.tri-registry-mobile {
     display: flex;
     width: 100%;
     height: 38px;
